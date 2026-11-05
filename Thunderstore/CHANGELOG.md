@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.22
+
+- Restored optional EpicLoot Burst compatibility for the hit-damage contract reviewed in 0.15.6, while retaining the earlier shared-weapon damage contract. PoVPlus Compat is not required; support checks the required callbacks, state and installed Harmony patches rather than a version or whole-DLL hash.
+- Kept Triple Shot rolls independent for each actual Burst shot, with matching ammo consumption and conservation. A default three-shot Burst costs 3/5/7/9 ammo for zero/one/two/three procs before conservation. Every emitted projectile retains the YAML damage multiplier together with EpicLoot's damage scaling; resource checks, nested damage-context restoration and paid Path of Valheiman extra projectiles remain coordinated.
+- Stop local ammo-using Burst attacks before firing when an installed EpicLoot integration is unavailable or its required patches change. Ordinary attacks, other presets and operation without EpicLoot keep their existing paths.
+- Added server-synced `Native Secondary Override` enum settings for Magic Supremacy, Wizardry, MagicPlugin's three Scepters and Vikings Magic's reviewed staves. Default `Off` preserves native secondary attacks while leaving weapons without one eligible; `Override` allows replacement through existing automatic weapon-group presets. Unsupported families and group `Off` remain unchanged.
+- Preserved explicit prefab YAML priority in both modes, including `preset: none` to restore the original attack. Live setting changes use existing world reapplication and original-attack restoration, including MagicPlugin's current native costs. Vikings Magic's own cooldowns and Hunter Legacy's stronger exclusion remain active.
+- Added isolated regressions for EpicLoot callback layouts, payment/damage and patch ordering, plus per-mod override isolation and native restoration. Updated the required BepInExPack dependency to `5.4.2360`. No YAML schema changes; live game and multiplayer validation remain outstanding.
+
 ## 1.2.21
 
 - Updated optional Path of Valheiman compatibility for 5.3.2, where `ProjectileMods.burstFor` was removed and extra crossbow bolts became magazine capacity. The earlier extra-burst contract remains supported when present; new support checks the required methods, state and installed patches without a version or whole-DLL hash gate.

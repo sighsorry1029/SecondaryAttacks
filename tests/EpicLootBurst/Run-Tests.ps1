@@ -28,7 +28,7 @@ foreach ($name in @('TrySelectConfiguredAmmo', 'FindConfiguredAmmo', 'CommitConf
 }
 $text += "}`ninternal static partial class ProjectileRuntimeSystem {`n"
 foreach ($name in @('TryFireBurstShot', 'FireBurstFire', 'ConsumeBurstFireReload',
-    'ShouldDeferBurstFireReloadReset', 'ClearDeferredBurstFireReloadReset')) {
+    'ShouldDeferBurstFireReloadReset', 'ClearDeferredBurstFireReloadReset', 'CreateProjectileHitData')) {
     $text += (Extract-Member $controllers $name) + "`n"
 }
 $text += "}}`n"
@@ -38,11 +38,13 @@ $hooks = [IO.File]::ReadAllText((Join-Path $root 'SecondaryAttackHarmonyHooks.cs
 $text = "using HarmonyLib;`n" + $text + "namespace SecondaryAttacks {`n" + (Extract-Member $hooks 'AttackGetEitrConfiguredCostPatch') + "`n}`n"
 [void][IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'obj'))
 [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'obj/ProductionSlices.cs'), $text)
+foreach ($hitDamage in @('false', 'true')) {
 foreach ($magazine in @('false', 'true')) {
-    dotnet build (Join-Path $PSScriptRoot 'EpicLootBurst.csproj') -c Debug "-p:BepInExCore=$BepInExCore" "-p:PoVMagazine=$magazine" --nologo
+    dotnet build (Join-Path $PSScriptRoot 'EpicLootBurst.csproj') -c Debug "-p:BepInExCore=$BepInExCore" "-p:PoVMagazine=$magazine" "-p:EpicHitDamage=$hitDamage" --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Harness build failed.' }
     foreach ($order in @('epic-first', 'sa-first')) {
         & (Join-Path $PSScriptRoot 'bin/Debug/net48/EpicLootBurst.exe') $order
-        if ($LASTEXITCODE -ne 0) { throw "Burst regression failed: $order, magazine=$magazine" }
+        if ($LASTEXITCODE -ne 0) { throw "Burst regression failed: $order, magazine=$magazine, hitDamage=$hitDamage" }
     }
+}
 }

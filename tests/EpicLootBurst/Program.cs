@@ -11,6 +11,15 @@ internal static class Program
 {
     private static int _checks;
     internal static bool DelayFirst, EmptyCallback;
+#if EPIC_HIT_DAMAGE
+    private static Attack? _damageSentinel;
+#endif
+    private static MethodInfo PrepareMethod() => AccessTools.Method(typeof(MultiShot), "Attack_FireProjectileBurst_Prefix",
+#if EPIC_HIT_DAMAGE
+        new[] { typeof(Attack) });
+#else
+        new[] { typeof(Attack), typeof(HitData.DamageTypes?).MakeByRefType() });
+#endif
 
     private static void Check(bool condition, string message)
     {
@@ -38,6 +47,11 @@ internal static class Program
         MultiShot.SeedGlobals();
         ProjectileRuntimeSystem.Shots.Clear();
         ProjectileRuntimeSystem.ThrowSpawn = false;
+        ProjectileRuntimeSystem.DuringSpawn = null;
+#if EPIC_HIT_DAMAGE
+        _damageSentinel = new Attack();
+        MultiShot.SeedDamage(_damageSentinel, 0.27f);
+#endif
         DelayFirst = EmptyCallback = false;
         return attack;
     }
@@ -59,6 +73,10 @@ internal static class Program
         Check(MultiShot.Pending == 30 && MultiShot.TripleFlag && MultiShot.ProjectileFlag == 7,
             "EpicLoot pending globals leaked");
         Check(AmmoConservation.PendingReload, "unrelated pending reload lost");
+#if EPIC_HIT_DAMAGE
+        Check(MultiShot.ScaledAttack == _damageSentinel && MultiShot.ScaledDamage == 0.27f,
+            "enclosing hit damage context leaked/cleared by native finalizer");
+#endif
     }
 
     public static int Main(string[] args)
@@ -109,6 +127,64 @@ internal static class Program
             Check(shortage.ResourcePayments == 0 && shortage.ExtraPayments == 0 && shortage.m_character.SideEffects == 0 && shortage.m_character.Resets == 0,
                 "shortage paid shot resources or applied deferred side effects");
             CheckRestored(shortage);
+
+            var alternating = NewAttack();
+            ((ProjectileSecondaryBehavior)Definition(alternating).Behavior).DamageFactor = 0.7f;
+            MultiShot.Procs.Enqueue(false); MultiShot.Procs.Enqueue(true); MultiShot.Procs.Enqueue(false);
+            alternating.OnAttackTrigger(); Repeat(alternating); Repeat(alternating); ProjectileRuntimeSystem.Finish(alternating);
+            Check(ProjectileRuntimeSystem.Shots.Select(s => s.Count).SequenceEqual(new[] { 1, 3, 1 }) &&
+                ProjectileRuntimeSystem.Shots.Select(s => (int)Math.Round(s.Damage)).SequenceEqual(new[] { 70, 28, 70 }) &&
+                alternating.m_character.Inventory.Total == 15 && alternating.Rolls == 3,
+                "independent middle proc and production YAML damage scaling");
+            CheckRestored(alternating);
+
+#if EPIC_HIT_DAMAGE
+            var combined = NewAttack(count: 1);
+            combined.m_weapon.m_shared.m_damages.m_damage = 80;
+            combined.m_character.Inventory.Items[0].m_shared.m_damages.m_damage = 20;
+            ((ProjectileSecondaryBehavior)Definition(combined).Behavior).DamageFactor = 0.7f;
+            MultiShot.Procs.Enqueue(true);
+            combined.OnAttackTrigger();
+            Check(Math.Abs(ProjectileRuntimeSystem.Shots.Single().Damage - 28f) < 0.0001f,
+                "new EpicLoot scales combined weapon+ammo hit before YAML, exactly once");
+
+            var exactResources = NewAttack(count: 1);
+            exactResources.Resources = 20;
+            MultiShot.Procs.Enqueue(true);
+            exactResources.OnAttackTrigger();
+            Check(exactResources.Resources == 0 && exactResources.ResourcePayments == 1 && exactResources.ExtraPayments == 1 &&
+                exactResources.m_character.Inventory.Total == 17 && ProjectileRuntimeSystem.Shots.Single().Count == 3,
+                "exact base+extra budget rejected or double charged");
+            CheckRestored(exactResources);
+
+            var normalBudget = NewAttack(count: 1);
+            normalBudget.Resources = 19;
+            MultiShot.Procs.Enqueue(true);
+            normalBudget.OnAttackTrigger();
+            Check(normalBudget.Resources == 9 && normalBudget.ExtraPayments == 0 && normalBudget.m_character.Inventory.Total == 19 &&
+                ProjectileRuntimeSystem.Shots.Single().Count == 1, "unaffordable proc must follow EpicLoot's normal-shot decision");
+
+            var rejectedPrepare = NewAttack(count: 1);
+            rejectedPrepare.RejectPrepare = true;
+            MultiShot.Procs.Enqueue(true);
+            rejectedPrepare.OnAttackTrigger();
+            Check(rejectedPrepare.ResourcePayments == 0 && rejectedPrepare.m_character.Inventory.Total == 20 &&
+                ProjectileRuntimeSystem.Shots.Count == 0, "rejected effect prepare paid full ammo for an unscaled shot");
+            CheckRestored(rejectedPrepare);
+
+            var nested = NewAttack(count: 1);
+            MultiShot.Procs.Enqueue(true);
+            ProjectileRuntimeSystem.DuringSpawn = a =>
+            {
+                EmptyCallback = true;
+                try { a.FireProjectileBurst(); }
+                finally { EmptyCallback = false; }
+            };
+            nested.OnAttackTrigger();
+            Check(ProjectileRuntimeSystem.Shots.Single().Damage == 40 && nested.Rolls == 1 && nested.Prepares == 1,
+                "empty nested native finalizer destroyed active shot damage");
+            CheckRestored(nested);
+#endif
 
             var split = NewAttack(ammo: 1, count: 1);
             split.m_character.Inventory.Items.Add(new ItemDrop.ItemData { m_stack = 2 });
@@ -241,11 +317,15 @@ internal static class Program
             }
 
             // Keeping the methods is not enough if their actual Harmony roles move.
-            foreach (var hook in new[] {
+            var hooks = new System.Collections.Generic.List<(string Target, MethodInfo Callback, HarmonyPatchType Kind)> {
                 (Target: "OnAttackTrigger", Callback: AccessTools.Method(typeof(MultiShot), "Attack_OnAttackTrigger_Prefix", new[] { typeof(Attack) }), Kind: HarmonyPatchType.Prefix),
-                (Target: "FireProjectileBurst", Callback: AccessTools.Method(typeof(MultiShot), "Attack_FireProjectileBurst_Prefix"), Kind: HarmonyPatchType.Prefix),
+                (Target: "FireProjectileBurst", Callback: PrepareMethod(), Kind: HarmonyPatchType.Prefix),
                 (Target: "FireProjectileBurst", Callback: AccessTools.Method(typeof(MultiShot), "Attack_FireProjectileBurst_Finalizer"), Kind: HarmonyPatchType.Finalizer),
-                (Target: "UseAmmo", Callback: AccessTools.Method(typeof(AmmoConservation.AmmoConservation_Attack_UseAmmo_Patch), "Postfix"), Kind: HarmonyPatchType.Postfix) })
+                (Target: "UseAmmo", Callback: AccessTools.Method(typeof(AmmoConservation.AmmoConservation_Attack_UseAmmo_Patch), "Postfix"), Kind: HarmonyPatchType.Postfix) };
+#if EPIC_HIT_DAMAGE
+            hooks.Add(("ModifyDamage", AccessTools.Method(typeof(MultiShot), "Attack_ModifyDamage_Postfix"), HarmonyPatchType.Postfix));
+#endif
+            foreach (var hook in hooks)
             {
                 EpicLootCompat.Dispose();
                 MethodInfo target = AccessTools.Method(typeof(Attack), hook.Target);
@@ -253,6 +333,11 @@ internal static class Program
                 EpicLootCompat.Initialize();
                 var missing = NewAttack();
                 Check(!EpicLootCompat.HandlesAttack(missing), "missing native hook activated bridge");
+                Check(!ProjectileRuntimeSystem.TryFireBurstShot(missing, Definition(missing), out _, out _) &&
+                    missing.m_character.Inventory.Total == 20 && missing.ResourcePayments == 0 && ProjectileRuntimeSystem.Shots.Count == 0,
+                    "unsupported Burst performed unsafe payment/emission");
+                ((ProjectileSecondaryBehavior)Definition(missing).Behavior).Preset = SecondaryAttackPreset.Other;
+                Check(EpicLootCompat.CanUseBurst(missing.m_character, missing.m_weapon, Definition(missing)), "failure blocked unrelated presets");
                 MultiShot.Attack_OnAttackTrigger_Prefix(missing);
                 Check(missing.Rolls == 1, "rejected contract left suppression patch installed");
                 var method = new HarmonyMethod(hook.Callback);
@@ -277,6 +362,27 @@ internal static class Program
             plugin.Instance = new EpicLoot.TestPlugin();
             EpicLootCompat.Initialize();
             Check(EpicLootCompat.HandlesAttack(NewAttack()), "valid contract failed after rejected initialization");
+#if EPIC_HIT_DAMAGE
+            MethodInfo obsolete = AccessTools.Method(typeof(MultiShot), "Attack_FireProjectileBurst_Prefix",
+                new[] { typeof(Attack), typeof(HitData.DamageTypes?).MakeByRefType() });
+            MethodInfo burstTarget = AccessTools.Method(typeof(Attack), "FireProjectileBurst");
+            epicHarmony.Patch(burstTarget, prefix: new HarmonyMethod(obsolete));
+            EpicLootCompat.Initialize();
+            var mixedContract = NewAttack();
+            Check(!EpicLootCompat.HandlesAttack(mixedContract) &&
+                !ProjectileRuntimeSystem.TryFireBurstShot(mixedContract, Definition(mixedContract), out _, out _) &&
+                mixedContract.m_character.Inventory.Total == 20, "mixed installed layouts must reject before payment");
+            epicHarmony.Unpatch(burstTarget, obsolete);
+            EpicLootCompat.Initialize();
+#endif
+            var removed = NewAttack();
+            var removedTarget = AccessTools.Method(typeof(Attack), "FireProjectileBurst");
+            epicHarmony.Unpatch(removedTarget, PrepareMethod());
+            Check(!ProjectileRuntimeSystem.TryFireBurstShot(removed, Definition(removed), out _, out _) &&
+                removed.m_character.Inventory.Total == 20 && ProjectileRuntimeSystem.Shots.Count == 0,
+                "changed registration was not rejected at actual-shot boundary");
+            epicHarmony.Patch(removedTarget, prefix: new HarmonyMethod(PrepareMethod()));
+            EpicLootCompat.Initialize();
             Console.WriteLine($"PASS: {_checks} Burst assertions ({string.Join(",", args)}) with real HarmonyX and deterministic game/EpicLoot doubles. No Unity/game execution.");
             PoVTests.Run();
             return 0;

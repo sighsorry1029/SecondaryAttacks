@@ -27,18 +27,38 @@ function Calls($method, [string]$name) {
     })
 }
 try {
-    Check ((Get-FileHash -LiteralPath $EpicLootDll -Algorithm SHA256).Hash -eq '802790E0CBD8A6F951627619A488B84E6A406E8770E2687B2FFF8B63D2ADF9EA') 'Use the reviewed unmodified EpicLoot 0.14.13 DLL.'
+    $fixture = @{
+        '802790E0CBD8A6F951627619A488B84E6A406E8770E2687B2FFF8B63D2ADF9EA' = '0.14.13'
+        '3BD349EEA71565B43EF7B70D656926039EFDACEC1FD0AEEE97D30787571BDD58' = '0.15.6'
+    }
+    $version = $fixture[(Get-FileHash -LiteralPath $EpicLootDll -Algorithm SHA256).Hash]
+    Check ($null -ne $version) 'Use a reviewed unmodified EpicLoot fixture (0.14.13 or 0.15.6). This is not a runtime gate.'
+    $hitDamage = $version -eq '0.15.6'
     $identity = @($epic.MainModule.Types.CustomAttributes | Where-Object {
         $_.AttributeType.FullName -eq 'BepInEx.BepInPlugin' -and $_.ConstructorArguments[0].Value -eq 'randyknapp.mods.epicloot'
     })
-    Check ($identity.Count -eq 1 -and $identity[0].ConstructorArguments[2].Value -eq '0.14.13') 'EpicLoot plugin metadata changed (assembly version is not plugin version).'
+    Check ($identity.Count -eq 1 -and $identity[0].ConstructorArguments[2].Value -eq $version) 'EpicLoot plugin metadata changed (assembly version is not plugin version).'
     $multi = $epic.MainModule.GetType('EpicLoot.MagicItemEffects.MultiShot')
-    foreach ($pair in @(@('Attack_OnAttackTrigger_Prefix','Attack'),
+    $callbacks = if ($hitDamage) { @(@('Attack_OnAttackTrigger_Prefix','Attack'),
+        @('Attack_FireProjectileBurst_Prefix','Attack'), @('Attack_FireProjectileBurst_Finalizer',''),
+        @('Attack_ModifyDamage_Postfix','Attack,HitData')) } else { @(@('Attack_OnAttackTrigger_Prefix','Attack'),
         @('Attack_FireProjectileBurst_Prefix','Attack,System.Nullable`1<HitData/DamageTypes>&'),
-        @('Attack_FireProjectileBurst_Finalizer','Attack,System.Nullable`1<HitData/DamageTypes>'))) {
+        @('Attack_FireProjectileBurst_Finalizer','Attack,System.Nullable`1<HitData/DamageTypes>')) }
+    foreach ($pair in $callbacks) {
         $method = Method $multi $pair[0]
         Check ($method.IsPublic -and $method.IsStatic -and $method.ReturnType.FullName -eq 'System.Void' -and
             ($method.Parameters.ParameterType.FullName -join ',') -eq $pair[1]) ('EpicLoot callback changed: ' + $pair[0])
+    }
+    if ($hitDamage) {
+        foreach ($pair in @(@('_scaledBurstAttack','Attack'), @('_scaledBurstDamage','System.Single'))) {
+            $field = $multi.Fields | Where-Object Name -eq $pair[0]
+            Check ($field.IsPrivate -and $field.IsStatic -and !$field.IsInitOnly -and $field.FieldType.FullName -eq $pair[1]) ('Hit damage context changed: ' + $pair[0])
+        }
+        $damage = Method $multi 'Attack_ModifyDamage_Postfix'
+        Check (@(Calls $damage 'Modify').Count -eq 1) 'EpicLoot must scale hit damage once.'
+        $prepare = Method $multi 'ModifyShot'
+        Check (@(Calls $prepare 'TryPayExtraCost').Count -eq 1) 'Original new extra-cost path changed.'
+        Check (@(Calls (Method $multi 'TryPayExtraCost') 'CanPayExtraCost').Count -eq 1) 'Original extra-cost preflight changed.'
     }
     foreach ($name in @('IsTripleShotActive', 'ShotProjectiles', '_pendingShot')) {
         $field = $multi.Fields | Where-Object Name -eq $name
@@ -53,11 +73,13 @@ try {
 
     # The fixture declarations back the runtime registration checks. Runtime
     # acceptance itself uses Harmony.GetPatchInfo, not this fixture's version/hash.
-    foreach ($contract in @(
+    $registrations = @(
         @((Method $multi 'Attack_OnAttackTrigger_Prefix'), 'OnAttackTrigger', 'HarmonyPrefix'),
         @((Method $multi 'Attack_FireProjectileBurst_Prefix'), 'FireProjectileBurst', 'HarmonyPrefix'),
         @((Method $multi 'Attack_FireProjectileBurst_Finalizer'), 'FireProjectileBurst', 'HarmonyFinalizer'),
-        @($refund, 'UseAmmo', 'Postfix'))) {
+        @($refund, 'UseAmmo', 'Postfix'))
+    if ($hitDamage) { $registrations += ,@((Method $multi 'Attack_ModifyDamage_Postfix'), 'ModifyDamage', 'HarmonyPostfix') }
+    foreach ($contract in $registrations) {
         $callback = $contract[0]
         $attributes = @($callback.CustomAttributes) + @($callback.DeclaringType.CustomAttributes)
         $target = @($attributes | Where-Object {
@@ -100,11 +122,15 @@ try {
     Check (@($shot.Body.ExceptionHandlers | Where-Object HandlerType -eq 'Finally').Count -gt 0) 'Shot needs exception-safe restoration.'
     $payment = Method ($mod.MainModule.GetType('SecondaryAttacks.SecondaryAttackRuntimeFacade')) 'TryCommitCompatibleBurstAmmo'
     $offset = -1
-    foreach ($name in @('TrySelectConfiguredAmmo','TryValidateBurstPresetPayload','ConsumePerBurstResourcesIfNeeded','CommitConfiguredAmmo')) {
+    foreach ($name in @('TrySelectConfiguredAmmo','TryValidateBurstPresetPayload','PrepareProjectiles','ConsumePerBurstResourcesIfNeeded','CommitConfiguredAmmo')) {
         $call = @(Calls $payment $name)
         Check ($call.Count -eq 1 -and $call[0].Offset -gt $offset) ('Payment sequence changed: ' + $name)
         $offset = $call[0].Offset
     }
+    $damage = Method $projectiles 'CreateProjectileHitData'
+    $native = @(Calls $damage 'ModifyDamage')
+    $yaml = @(Calls $damage 'Modify')
+    Check ($native.Count -eq 1 -and $yaml.Count -eq 1 -and $yaml[0].Offset -gt $native[0].Offset) 'YAML scaling must follow native/EpicLoot hit damage scaling.'
     Write-Output "PASS: $script:checks EpicLoot original/merged contracts. Static IL/metadata only; no game execution."
 } finally {
     $epic.Dispose(); $mod.Dispose(); $game.Dispose(); $resolver.Dispose()

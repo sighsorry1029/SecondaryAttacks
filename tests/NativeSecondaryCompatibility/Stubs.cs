@@ -123,6 +123,10 @@ namespace SecondaryAttacks
         internal const string ShieldMeBruhPluginGuid = "vapok.mods.shieldmebruh";
         internal enum Toggle { On, Off }
         internal static readonly BepInEx.Configuration.ConfigEntry<Toggle> AutoEquipLastShield = new(Toggle.On);
+        internal static readonly BepInEx.Configuration.ConfigEntry<NativeSecondaryOverrideMode> MagicSupremacyNativeSecondaryOverride = new(NativeSecondaryOverrideMode.Off);
+        internal static readonly BepInEx.Configuration.ConfigEntry<NativeSecondaryOverrideMode> WizardryNativeSecondaryOverride = new(NativeSecondaryOverrideMode.Off);
+        internal static readonly BepInEx.Configuration.ConfigEntry<NativeSecondaryOverrideMode> MagicPluginNativeSecondaryOverride = new(NativeSecondaryOverrideMode.Off);
+        internal static readonly BepInEx.Configuration.ConfigEntry<NativeSecondaryOverrideMode> VikingsMagicNativeSecondaryOverride = new(NativeSecondaryOverrideMode.Off);
         public static readonly TestLogger ModLogger = new();
     }
 

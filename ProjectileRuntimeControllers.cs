@@ -975,17 +975,22 @@ internal static partial class ProjectileRuntimeSystem
     {
         spawnPoint = Vector3.zero;
         rawAimDirection = Vector3.zero;
+        if (!EpicLootCompat.CanUseBurst(attack.m_character, attack.m_weapon, definition))
+        {
+            attack.Stop();
+            return false;
+        }
         using EpicLootCompat.Shot? epicShot = EpicLootCompat.BeginShot(attack);
         int paidAmmo = 0;
         bool managedShot = epicShot != null || PathOfValheimanCompat.HandlesBurst(attack);
         if (managedShot)
         {
             if (!SecondaryAttackRuntimeFacade.TryCommitCompatibleBurstAmmo(attack,
-                    definition, epicShot?.AmmoMultiplier ?? 1, out paidAmmo))
+                    definition, epicShot?.AmmoMultiplier ?? 1, out paidAmmo, epicShot))
             {
                 return false;
             }
-            epicShot?.PrepareProjectiles();
+            if (epicShot?.PrepareBeforePayment == false) epicShot.PrepareProjectiles();
             int beforeRefund = SecondaryAttackRuntimeFacade.CountCurrentAmmo(attack);
             epicShot?.Complete(attack.m_ammoItem, paidAmmo > 0);
             paidAmmo = Math.Max(0, paidAmmo - Math.Max(0, SecondaryAttackRuntimeFacade.CountCurrentAmmo(attack) - beforeRefund));
@@ -1440,6 +1445,7 @@ internal static partial class ProjectileRuntimeSystem
         SecondaryAttackPreset preset,
         ItemDrop.ItemData? ammoItem)
     {
+        if (!EpicLootCompat.CanUseBurst(attack.m_character, attack.m_weapon, definition)) return false;
         if (definition.Behavior is not ProjectileSecondaryBehavior projectileBehavior ||
             !TryValidateBurstPresetPayload(
                 attack,

@@ -34,7 +34,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
     internal const string CreatureLevelControlGuid = "org.bepinex.plugins.creaturelevelcontrol";
     internal const string StarLevelSystemGuid = "MidnightsFX.StarLevelSystem";
     internal const string ModName = "SecondaryAttacks";
-    internal const string ModVersion = "1.2.21";
+    internal const string ModVersion = "1.2.22";
     internal const string Author = "sighsorry";
     private const string ModGUID = $"{Author}.{ModName}";
     private static string ConfigFileName = $"{ModGUID}.cfg";
@@ -63,6 +63,10 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
     internal static ConfigEntry<RangedPresetSelection> BowPreset { get; private set; } = null!;
     internal static ConfigEntry<RangedPresetSelection> CrossbowPreset { get; private set; } = null!;
     internal static ConfigEntry<BombPresetSelection> BombPreset { get; private set; } = null!;
+    internal static ConfigEntry<NativeSecondaryOverrideMode> MagicSupremacyNativeSecondaryOverride { get; private set; } = null!;
+    internal static ConfigEntry<NativeSecondaryOverrideMode> WizardryNativeSecondaryOverride { get; private set; } = null!;
+    internal static ConfigEntry<NativeSecondaryOverrideMode> MagicPluginNativeSecondaryOverride { get; private set; } = null!;
+    internal static ConfigEntry<NativeSecondaryOverrideMode> VikingsMagicNativeSecondaryOverride { get; private set; } = null!;
     internal static ConfigEntry<Toggle> SecondaryCooldownHudEnabled { get; private set; } = null!;
     internal static ConfigEntry<Toggle> SecondaryAttackTooltipsEnabled { get; private set; } = null!;
     internal static ConfigEntry<float> SecondaryCooldownHudPositionX { get; private set; } = null!;
@@ -124,6 +128,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
             BindBloodMagicSettings();
             BindRangedSettings();
             BindUiSettings();
+            BindCompatibilitySettings();
             HunterLegacyCompat.Initialize();
             EpicLootCompat.Initialize();
             PathOfValheimanCompat.Initialize();
@@ -294,6 +299,10 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
         CrossbowPreset.SettingChanged += OnWorldApplySettingChanged;
         BombPreset.SettingChanged += OnWorldApplySettingChanged;
         MagicSummonQualityPreset.SettingChanged += OnWorldApplySettingChanged;
+        MagicSupremacyNativeSecondaryOverride.SettingChanged += OnWorldApplySettingChanged;
+        WizardryNativeSecondaryOverride.SettingChanged += OnWorldApplySettingChanged;
+        MagicPluginNativeSecondaryOverride.SettingChanged += OnWorldApplySettingChanged;
+        VikingsMagicNativeSecondaryOverride.SettingChanged += OnWorldApplySettingChanged;
         BloodMagicSummonLifetimeSeconds.SettingChanged += OnSummonLifetimeSettingChanged;
     }
 
@@ -307,6 +316,10 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
         CrossbowPreset.SettingChanged -= OnWorldApplySettingChanged;
         BombPreset.SettingChanged -= OnWorldApplySettingChanged;
         MagicSummonQualityPreset.SettingChanged -= OnWorldApplySettingChanged;
+        MagicSupremacyNativeSecondaryOverride.SettingChanged -= OnWorldApplySettingChanged;
+        WizardryNativeSecondaryOverride.SettingChanged -= OnWorldApplySettingChanged;
+        MagicPluginNativeSecondaryOverride.SettingChanged -= OnWorldApplySettingChanged;
+        VikingsMagicNativeSecondaryOverride.SettingChanged -= OnWorldApplySettingChanged;
         BloodMagicSummonLifetimeSeconds.SettingChanged -= OnSummonLifetimeSettingChanged;
     }
 
@@ -377,10 +390,10 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
     {
         const string group = "3 - Ranged";
         const string descriptionSuffix = "Explicit prefab entries in SecondaryAttacks.Ranged.yml override this automatic group preset. Select Off to disable automatic assignment for this group.";
-        OneHandedElementalWeaponPreset = config(group, "One-Handed Elemental Weapon Preset", RangedPresetSelection.Barrage, $"Default ranged preset for OneHandedWeapon items using ElementalMagic and a primary Projectile attack. Existing native secondary attacks are preserved. This group takes precedence over animation-based staff groups for these weapons. {descriptionSuffix}", synchronizedSetting: true);
-        FireballStaffPreset = config(group, "Fireball Staff Preset", RangedPresetSelection.Sentinel, $"Default ranged preset for ElementalMagic items and offensive two-handed BloodMagic Projectile staves whose primary attack animation is staff_fireball. Existing native secondary attacks on BloodMagic staves are preserved. {descriptionSuffix}", synchronizedSetting: true);
-        RapidStaffPreset = config(group, "Rapidfire Staff Preset", RangedPresetSelection.Spiral, $"Default ranged preset for ElementalMagic items and offensive two-handed BloodMagic Projectile staves whose primary attack animation is staff_rapidfire. Existing native secondary attacks on BloodMagic staves are preserved. {descriptionSuffix}", synchronizedSetting: true);
-        LightningStaffPreset = config(group, "Reload Staff Preset", RangedPresetSelection.Burst, $"Default ranged preset for ElementalMagic items and offensive two-handed BloodMagic Projectile staves whose primary attack animation is staff_lightningshot. Existing native secondary attacks on BloodMagic staves are preserved. {descriptionSuffix}", synchronizedSetting: true);
+        OneHandedElementalWeaponPreset = config(group, "One-Handed Elemental Weapon Preset", RangedPresetSelection.Barrage, $"Default ranged preset for OneHandedWeapon items using ElementalMagic and a primary Projectile attack. Existing native secondary attacks are preserved unless allowed by a matching Native Secondary Override setting. This group takes precedence over animation-based staff groups for these weapons. {descriptionSuffix}", synchronizedSetting: true);
+        FireballStaffPreset = config(group, "Fireball Staff Preset", RangedPresetSelection.Sentinel, $"Default ranged preset for ElementalMagic items and offensive two-handed BloodMagic Projectile staves whose primary attack animation is staff_fireball. Existing native secondary attacks on BloodMagic staves are preserved unless allowed by a matching Native Secondary Override setting. {descriptionSuffix}", synchronizedSetting: true);
+        RapidStaffPreset = config(group, "Rapidfire Staff Preset", RangedPresetSelection.Spiral, $"Default ranged preset for ElementalMagic items and offensive two-handed BloodMagic Projectile staves whose primary attack animation is staff_rapidfire. Existing native secondary attacks on BloodMagic staves are preserved unless allowed by a matching Native Secondary Override setting. {descriptionSuffix}", synchronizedSetting: true);
+        LightningStaffPreset = config(group, "Reload Staff Preset", RangedPresetSelection.Burst, $"Default ranged preset for ElementalMagic items and offensive two-handed BloodMagic Projectile staves whose primary attack animation is staff_lightningshot. Existing native secondary attacks on BloodMagic staves are preserved unless allowed by a matching Native Secondary Override setting. {descriptionSuffix}", synchronizedSetting: true);
         BowPreset = config(group, "Bow Preset", RangedPresetSelection.Barrage, $"Default ranged preset for bow items. {descriptionSuffix}", synchronizedSetting: true);
         CrossbowPreset = config(group, "Crossbow Preset", RangedPresetSelection.Burst, $"Default ranged preset for reload-based crossbow-style projectile items. {descriptionSuffix}", synchronizedSetting: true);
         BombPreset = config(group, "Bomb Preset", BombPresetSelection.Auto, "Default ranged preset for throw_bomb projectile items. Auto uses overchargedBomb when the primary projectile itself has AOE or spawns an Aoe prefab on hit, and stickyDetonator otherwise. Explicit prefab entries in SecondaryAttacks.Ranged.yml override this automatic group preset. Select Off to disable automatic bomb assignment.", synchronizedSetting: true);
@@ -393,6 +406,16 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
         SecondaryAttackTooltipsEnabled = config(group, "Secondary Attack Tooltips Enabled", Toggle.On, "If on, weapons with an applied SecondaryAttacks preset show its localized name and description in item tooltips. Off hides only this client-side tooltip section.", synchronizedSetting: false);
         SecondaryCooldownHudPositionX = config(group, "Secondary Cooldown HUD Position X", 0.615f, new ConfigDescription("Client-side normalized horizontal position for the secondary cooldown HUD. 0 is left, 1 is right. Open inventory to preview the configured position.", new AcceptableValueRange<float>(0f, 1f)), synchronizedSetting: false);
         SecondaryCooldownHudPositionY = config(group, "Secondary Cooldown HUD Position Y", 0.22f, new ConfigDescription("Client-side normalized vertical position for the secondary cooldown HUD. 0 is bottom, 1 is top. Open inventory to preview the configured position.", new AcceptableValueRange<float>(0f, 1f)), synchronizedSetting: false);
+    }
+
+    private void BindCompatibilitySettings()
+    {
+        const string group = "5 - Compatibility";
+        const string policy = "Off preserves existing native secondary attacks during automatic assignment; weapons without one remain eligible. Override allows the existing automatic group presets to replace native secondaries on supported weapons. Group Off still disables automatic assignment. Enabled explicit prefab YAML takes priority in either mode; preset: none keeps the original attack. Changes reapply in the current world.";
+        MagicSupremacyNativeSecondaryOverride = config(group, "Magic Supremacy Native Secondary Override", NativeSecondaryOverrideMode.Off, $"Applies to weapons identified as owned by Magic Supremacy. {policy}", synchronizedSetting: true);
+        WizardryNativeSecondaryOverride = config(group, "Wizardry Native Secondary Override", NativeSecondaryOverrideMode.Off, $"Applies to weapons identified as owned by Wizardry. {policy}", synchronizedSetting: true);
+        MagicPluginNativeSecondaryOverride = config(group, "MagicPlugin Native Secondary Override", NativeSecondaryOverrideMode.Off, $"Applies to MagicPlugin's Flame, Ice and Lightning Scepters. Other weapons keep their existing rules. Original cost restoration and projectile compatibility remain active. {policy}", synchronizedSetting: true);
+        VikingsMagicNativeSecondaryOverride = config(group, "Vikings Magic Native Secondary Override", NativeSecondaryOverrideMode.Off, $"Applies to Vikings Magic's reviewed biome staves and First Oath Staff. Wands and books keep their existing rules. Vikings Magic's own secondary cooldown and damage modifiers remain active. {policy}", synchronizedSetting: true);
     }
 
     #region ConfigOptions

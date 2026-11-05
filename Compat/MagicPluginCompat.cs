@@ -18,6 +18,9 @@ internal static class MagicPluginCompat
         ["BMP_LightningScepter"] = new("lightning")
     };
 
+    internal static bool IsNativeSecondaryWeapon(string prefabName) =>
+        Costs.ContainsKey(prefabName) && Chainloader.PluginInfos.ContainsKey(SecondaryAttacksPlugin.MagicPluginGuid);
+
     internal static void RefreshNativeSecondaryCost(string prefabName, Attack? attack)
     {
         if (attack == null || !Costs.TryGetValue(prefabName, out SecondaryCost? cost) ||

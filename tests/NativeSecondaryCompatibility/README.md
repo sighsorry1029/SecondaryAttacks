@@ -4,13 +4,15 @@ From the repository root:
 
 ```powershell
 dotnet build tests/NativeSecondaryCompatibility/NativeSecondaryCompatibility.csproj -c Debug
-foreach ($mode in @('absent', 'wizardry', 'magic', 'both', 'fallback', 'onehanded', 'bloodmagic', 'vikingsmagic', 'vikingsmagic-absent', 'magicplugin', 'magicplugin-missing', 'hunter', 'hunter-absent', 'hunter-version', 'hunter-registry', 'hunter-contract')) {
+foreach ($mode in @('absent', 'wizardry', 'magic', 'both', 'fallback', 'onehanded', 'bloodmagic', 'vikingsmagic', 'vikingsmagic-absent', 'magicplugin', 'magicplugin-missing', 'hunter', 'hunter-absent', 'hunter-version', 'hunter-registry', 'hunter-contract', 'override', 'override-absent')) {
     dotnet tests/NativeSecondaryCompatibility/bin/Debug/net9.0/NativeSecondaryCompatibility.dll $mode
     if ($LASTEXITCODE -ne 0) { throw "Compatibility checks failed: $mode" }
 }
 ```
 
 These checks compile the production compatibility helper and ObjectDB snapshot store directly. Each process starts with a fresh plugin/asset cache. Dependency doubles represent plugin metadata, Unity prefabs, the private Wizardry ItemManager registry and the Magic Supremacy asset bundle. They check optional plugin isolation, exact ownership, discovery retry/caching, fallback names, native attack/cost/payload restoration after an explicit replacement, shared prefabs across ObjectDB changes, and empty native attacks remaining eligible after automatic replacement.
+
+The `override` / `override-absent` scenarios exercise each mod's `Off` / `Override` setting independently. They cover discovered ownership, overlapping generic one-handed/BloodMagic protection, absent plugins, similar and unreviewed names, unchanged Hunter exclusion, unknown enum values, empty native attacks, same/new ObjectDB restoration and live MagicPlugin cost changes. The settings are doubles; actual BepInEx binding, ServerSync transport, YAML/world-apply dispatch and live inventory reapplication are not executed by this harness. The production Apply ordering remains unchanged: Hunter exclusion first, enabled explicit YAML (including `none`) next, then native protection and automatic groups. Verify in game that configuration changes, group `Off`, YAML override/`none`/removal and world re-entry preserve that order on host, client and dedicated server. Vikings Magic's native cooldown must still apply to automatically replaced attacks.
 
 The one-handed scenarios also compile the production weapon-family resolver and MagicPlugin cost adapter. They check primary Projectile requirements, one-handed precedence over staff animations, shared cooldown grouping, native preservation, identity-scoped restoration of empty/native attacks across ObjectDBs, and no stale restoration after giving ownership back to another mod. MagicPlugin scenarios read changing configuration entry doubles through the actual reflection adapter and verify Stamina/Eitr/Both costs, absent-plugin behavior, unknown enum values and one-time failure logging.
 

@@ -7,6 +7,12 @@ using UnityEngine;
 
 namespace SecondaryAttacks;
 
+internal enum NativeSecondaryOverrideMode
+{
+    Off,
+    Override
+}
+
 internal sealed class NativeSecondaryAttackCompat
 {
     internal const string MagicSupremacyGuid = "Dreanegade.Magic_Supremacy";
@@ -152,6 +158,18 @@ internal sealed class NativeSecondaryAttackCompat
             return false;
         }
 
+        // This only controls automatic assignment. Explicit YAML is resolved
+        // before this guard; original capture/restoration must remain active.
+        // Check before the generic magic rules, which can protect the same item.
+        if ((SecondaryAttacksPlugin.MagicSupremacyNativeSecondaryOverride.Value == NativeSecondaryOverrideMode.Override && MagicSupremacy.OwnsPrefab(prefabName)) ||
+            (SecondaryAttacksPlugin.WizardryNativeSecondaryOverride.Value == NativeSecondaryOverrideMode.Override && Wizardry.OwnsPrefab(prefabName)) ||
+            (SecondaryAttacksPlugin.MagicPluginNativeSecondaryOverride.Value == NativeSecondaryOverrideMode.Override && MagicPluginCompat.IsNativeSecondaryWeapon(prefabName)) ||
+            (SecondaryAttacksPlugin.VikingsMagicNativeSecondaryOverride.Value == NativeSecondaryOverrideMode.Override &&
+             VikingsMagicStaffNames.Contains(prefabName) && Chainloader.PluginInfos.ContainsKey(VikingsMagicGuid)))
+        {
+            return false;
+        }
+
         return (PreservesNativeMagicAttack(prefabName, itemDrop.m_itemData?.m_shared) &&
                 HasUsableSecondaryAttack(itemDrop.m_itemData?.m_shared?.m_secondaryAttack)) ||
                MagicSupremacy.HasNativeSecondary(prefabName, itemDrop) ||
@@ -195,9 +213,7 @@ internal sealed class NativeSecondaryAttackCompat
 
     private bool HasNativeSecondary(string prefabName, ItemDrop itemDrop)
     {
-        if (!IsPluginLoaded() ||
-            string.IsNullOrWhiteSpace(prefabName) ||
-            !_ownedPrefabNames.Contains(prefabName))
+        if (!OwnsPrefab(prefabName))
         {
             return false;
         }
@@ -209,6 +225,9 @@ internal sealed class NativeSecondaryAttackCompat
 
         return HasUsableSecondaryAttack(itemDrop?.m_itemData?.m_shared?.m_secondaryAttack);
     }
+
+    private bool OwnsPrefab(string prefabName) =>
+        IsPluginLoaded() && !string.IsNullOrWhiteSpace(prefabName) && _ownedPrefabNames.Contains(prefabName);
 
     private static bool HasUsableSecondaryAttack(Attack? attack)
     {
@@ -271,7 +290,7 @@ internal sealed class NativeSecondaryAttackCompat
 
             _assetNamesResolved = true;
             SecondaryAttacksPlugin.ModLogger.LogInfo(
-                $"{_modName} compatibility enabled: native secondary attacks are preserved unless a prefab has an explicit SecondaryAttacks YAML override.");
+                $"{_modName} compatibility enabled: native secondary attacks are preserved by default; the mod's Native Secondary Override setting or explicit prefab YAML can replace them.");
         }
         catch (Exception exception)
         {

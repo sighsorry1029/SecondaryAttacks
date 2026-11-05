@@ -40,6 +40,8 @@ internal static class SecondaryAttackRuntimeFacade
             return true;
         }
 
+        if (!EpicLootCompat.CanUseBurst(humanoid, weapon, definition)) return false;
+
         if (definition.Behavior is not ProjectileSecondaryBehavior projectileBehavior)
         {
             return true;
@@ -988,7 +990,8 @@ internal static class SecondaryAttackRuntimeFacade
         Attack attack,
         SecondaryAttackDefinition definition,
         int multiplier,
-        out int paidAmmo)
+        out int paidAmmo,
+        EpicLootCompat.Shot? epicShot = null)
     {
         paidAmmo = 0;
         ProjectileSecondaryBehavior behavior = (ProjectileSecondaryBehavior)definition.Behavior;
@@ -997,12 +1000,22 @@ internal static class SecondaryAttackRuntimeFacade
         count = PathOfValheimanCompat.RollAmmoCost(attack, count);
         if (!TrySelectConfiguredAmmo(attack.m_character, attack.m_weapon, attack.m_character.GetInventory(),
                 attack.m_weapon.m_shared.m_ammoType, count, out ConfiguredAmmoContext context) ||
-            !ProjectileRuntimeSystem.TryValidateBurstPresetPayload(attack, definition, SecondaryAttackPreset.Burst, context.AmmoItem) ||
-            !ConsumePerBurstResourcesIfNeeded(attack, actualBurstShot: true))
+            !ProjectileRuntimeSystem.TryValidateBurstPresetPayload(attack, definition, SecondaryAttackPreset.Burst, context.AmmoItem))
         {
             attack.Stop();
             return false;
         }
+
+        // Hit-data EpicLoot checks base + extra resources in Prepare. Follow its
+        // native prefix-before-payment order, after validating ammo and payload.
+        if (epicShot?.PrepareBeforePayment == true &&
+            (attack.m_perBurstResourceUsage && !HasAttackResources(attack, true, false) ||
+             !epicShot.PrepareProjectiles()))
+        {
+            attack.Stop();
+            return false;
+        }
+        if (!ConsumePerBurstResourcesIfNeeded(attack, actualBurstShot: true)) return false;
 
         CommitConfiguredAmmo(attack, context, actualBurstShot: true);
         paidAmmo = context.RemovalCount;

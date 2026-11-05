@@ -19,7 +19,7 @@ namespace UnityEngine
     }
 }
 public class Character : UnityEngine.Component { }
-public class SEMan { [MethodImpl(MethodImplOptions.NoInlining)] public void ModifyAttack() { } }
+public class SEMan { [MethodImpl(MethodImplOptions.NoInlining)] public void ModifyAttack(int skill, ref HitData hit) { } }
 public class Projectile : UnityEngine.Component { [MethodImpl(MethodImplOptions.NoInlining)] public void Setup() { } }
 public class ZDO { public long Tamer; public long GetLong(string name, long fallback) => Tamer; }
 public class ZNetView : UnityEngine.Component { public bool Valid = true; public ZDO Zdo = new ZDO(); public bool IsValid() => Valid; public ZDO GetZDO() => Zdo; }
@@ -384,6 +384,13 @@ internal static class PoVTests
         foreach (bool saved in new[] { true, false, false, true, false, false }) PassiveTree.ProjectileMods.Saved.Enqueue(saved);
         Check(Fire(a) && a.m_character.Inventory.Total == 27 && PassiveTree.ProjectileMods.Recovered == 3, "combined refunds cannot create recoverable ammo");
         Check(ProjectileRuntimeSystem.Shots[ProjectileRuntimeSystem.Shots.Count - 1].Count == 6, "PoV extra shot and Epic multiplier both emitted");
+        a = New(extra: 2);
+        a.m_weapon.m_shared.m_attack!.m_projectiles = 4;
+        a.m_projectiles = 6;
+        MultiShot.Procs.Enqueue(true);
+        Check(Fire(a) && a.m_character.Inventory.Total == 21 &&
+            ProjectileRuntimeSystem.Shots[ProjectileRuntimeSystem.Shots.Count - 1].Count == 18,
+            "native cluster + PoV extras scale together; native cluster does not multiply ammo");
         a = New(extra: 2);
         for (int i = 0; i < 3; i++) PassiveTree.ProjectileMods.Saved.Enqueue(true);
         AmmoConservation.Procs.Enqueue(true);
