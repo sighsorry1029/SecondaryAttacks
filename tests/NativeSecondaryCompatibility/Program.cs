@@ -43,6 +43,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         string mode = args.Single();
+        if (mode is "archer" or "archer-absent") return ArcherTests.Run(mode);
         if (mode is "override" or "override-absent") return NativeOverrideTests.Run(mode);
         if (mode == "bloodmagic") return BloodMagicStaffTests.Run();
         if (mode is "vikingsmagic" or "vikingsmagic-absent") return VikingsMagicTests.Run(mode);

@@ -17,6 +17,7 @@ namespace SecondaryAttacks;
 [BepInDependency(NativeSecondaryAttackCompat.WizardryGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(NativeSecondaryAttackCompat.VikingsMagicGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(HunterLegacyCompat.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(VikingsArcherCompat.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(EpicLootCompat.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(PathOfValheimanCompat.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(SecondaryAttacksPlugin.MagicPluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -34,7 +35,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
     internal const string CreatureLevelControlGuid = "org.bepinex.plugins.creaturelevelcontrol";
     internal const string StarLevelSystemGuid = "MidnightsFX.StarLevelSystem";
     internal const string ModName = "SecondaryAttacks";
-    internal const string ModVersion = "1.2.22";
+    internal const string ModVersion = "1.2.23";
     internal const string Author = "sighsorry";
     private const string ModGUID = $"{Author}.{ModName}";
     private static string ConfigFileName = $"{ModGUID}.cfg";
@@ -129,6 +130,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
             BindRangedSettings();
             BindUiSettings();
             BindCompatibilitySettings();
+            VikingsArcherCompat.Initialize();
             HunterLegacyCompat.Initialize();
             EpicLootCompat.Initialize();
             PathOfValheimanCompat.Initialize();
@@ -161,6 +163,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
         UnregisterWorldApplySettingHandlers();
         SecondaryAttackFacade.Dispose();
         HunterLegacyCompat.Dispose();
+        VikingsArcherCompat.Dispose();
         EpicLootCompat.Dispose();
         PathOfValheimanCompat.Dispose();
         SaveWithRespectToConfigSet();

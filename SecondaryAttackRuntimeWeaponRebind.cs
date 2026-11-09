@@ -9,7 +9,9 @@ internal static class SecondaryAttackRuntimeWeaponRebind
 
     public static void Apply(ItemDrop.ItemData? weapon, SecondaryAttackAppliedWorldSnapshot appliedWorldSnapshot)
     {
-        if (weapon?.m_dropPrefab == null)
+        // Even the no-definition fallback would overwrite Archer's live carrier.
+        // Archer configures each SharedData only once, so leave it untouched.
+        if (weapon?.m_dropPrefab == null || VikingsArcherCompat.ShouldPreserveWeapon(weapon))
         {
             return;
         }

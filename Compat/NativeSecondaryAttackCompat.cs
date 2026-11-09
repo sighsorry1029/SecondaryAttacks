@@ -117,8 +117,9 @@ internal sealed class NativeSecondaryAttackCompat
                 continue;
             }
 
-            ItemDrop.ItemData.SharedData? sharedData = itemPrefab.GetComponent<ItemDrop>()?.m_itemData?.m_shared;
-            if (sharedData == null)
+            ItemDrop.ItemData? item = itemPrefab.GetComponent<ItemDrop>()?.m_itemData;
+            ItemDrop.ItemData.SharedData? sharedData = item?.m_shared;
+            if (sharedData == null || VikingsArcherCompat.ShouldPreserveWeapon(item))
             {
                 continue;
             }
@@ -193,7 +194,7 @@ internal sealed class NativeSecondaryAttackCompat
 
             ItemDrop? itemDrop = itemPrefab.GetComponent<ItemDrop>();
             ItemDrop.ItemData.SharedData? sharedData = itemDrop?.m_itemData?.m_shared;
-            if (sharedData == null)
+            if (sharedData == null || VikingsArcherCompat.ShouldPreserveWeapon(itemDrop?.m_itemData))
             {
                 continue;
             }

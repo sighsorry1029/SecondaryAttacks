@@ -57,9 +57,10 @@ internal static class SecondaryAttackWorldApplySystem
                 seenConfiguredPrefabs.Add(itemPrefab.name);
             }
 
-            if (HunterLegacyCompat.ShouldSkipWeapon(itemPrefab.name, itemDrop,
-                    weaponConfig != null && weaponConfig.Enabled && !weaponConfig.UseAutomaticFallback &&
-                    !SecondaryAttackDefinitionCompiler.IsPresetOptOut(weaponConfig)))
+            bool explicitOverride = weaponConfig != null && weaponConfig.Enabled && !weaponConfig.UseAutomaticFallback &&
+                                    !SecondaryAttackDefinitionCompiler.IsPresetOptOut(weaponConfig);
+            if (HunterLegacyCompat.ShouldSkipWeapon(itemPrefab.name, itemDrop, explicitOverride) ||
+                VikingsArcherCompat.ShouldSkipWeapon(itemPrefab.name, itemDrop, explicitOverride))
             {
                 continue;
             }

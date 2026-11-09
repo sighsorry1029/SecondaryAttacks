@@ -52,6 +52,13 @@ internal sealed class Player
 
 namespace SecondaryAttacks
 {
+    // This harness checks compiler/rebind behavior without optional plugins.
+    // NativeSecondaryCompatibility links the real Archer guard and rebind.
+    internal static class VikingsArcherCompat
+    {
+        internal static bool ShouldPreserveWeapon(ItemDrop.ItemData? weapon) => false;
+    }
+
     internal sealed class NormalizedWeaponConfig
     {
         public bool Enabled { get; set; } = true;

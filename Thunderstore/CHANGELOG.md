@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.23
+
+- Added optional Vikings Archer compatibility, reviewed against 1.2.9. When installed, all weapons with primary bow draw enabled, including vanilla and other mods' bows, skip automatic SecondaryAttacks presets and explicit prefab YAML overrides, even without a manual equipped.
+- Prevented runtime inventory rebinding and native-attack restoration from overwriting Archer-managed secondary attacks during configuration refreshes and world changes. Non-bow-draw weapons retain their existing behavior; attempted YAML overrides warn once per prefab.
+- Added isolated regressions and original/merged DLL contract checks. No new configuration, YAML schema or required dependency is introduced. Quiver-backed SA attacks on other weapon types remain outside this integration; live game and multiplayer validation remain outstanding.
+
 ## 1.2.22
 
 - Restored optional EpicLoot Burst compatibility for the hit-damage contract reviewed in 0.15.6, while retaining the earlier shared-weapon damage contract. PoVPlus Compat is not required; support checks the required callbacks, state and installed Harmony patches rather than a version or whole-DLL hash.

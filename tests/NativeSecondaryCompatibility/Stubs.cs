@@ -32,6 +32,7 @@ public sealed class Attack
     public float m_attackHealthPercentage;
     public bool m_perBurstResourceUsage;
     public bool m_requiresReload;
+    public bool m_bowDraw;
     public Attack Clone() => (Attack)MemberwiseClone();
 }
 
@@ -67,6 +68,7 @@ public sealed class ItemDrop
 
 public sealed class ObjectDB
 {
+    public static ObjectDB? instance;
     public readonly List<UnityEngine.GameObject> m_items = new();
 }
 
@@ -115,6 +117,33 @@ namespace SecondaryAttacks
     internal static class SecondaryAttackManager
     {
         public static Attack CloneAttack(Attack? source) => source?.Clone() ?? new Attack();
+        // Archer tests use prebuilt definitions or prefab fallback. Rebuilding
+        // an attack here would mean the ownership guard failed.
+        public static Attack ResolveSourceAttack(ObjectDB db, ItemDrop item, SecondaryAttackDefinition definition) =>
+            throw new InvalidOperationException("Unexpected attack rebuild");
+        public static Attack BuildSecondaryAttack(Attack source, SecondaryAttackDefinition definition) =>
+            throw new InvalidOperationException("Unexpected attack rebuild");
+        public static void NormalizeCopiedProjectileAim(Attack attack, SecondaryAttackDefinition definition) =>
+            throw new InvalidOperationException("Unexpected attack rebuild");
+    }
+
+    internal sealed class SecondaryAttackAppliedWorldSnapshot
+    {
+        public int ApplyRevision;
+        public Dictionary<string, SecondaryAttackDefinition> DefinitionsByPrefabName = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal sealed class SecondaryAttackDefinition
+    {
+        public bool AppliesSecondaryOverride = true;
+        public Attack? ConfiguredSecondaryAttack;
+        public Attack? CooldownFallbackSecondaryAttack;
+        public bool DynamicOriginalSecondary;
+    }
+
+    internal static class ProjectilePresetCooldownPolicy
+    {
+        public static bool UsesDynamicOriginalSecondary(SecondaryAttackDefinition definition) => definition.DynamicOriginalSecondary;
     }
 
     internal static class SecondaryAttacksPlugin

@@ -8,6 +8,8 @@
   <ItemGroup>
     <Compile Include="../../Compat/NativeSecondaryAttackCompat.cs" Link="Production/NativeSecondaryAttackCompat.cs" />
     <Compile Include="../../Compat/HunterLegacyCompat.cs" Link="Production/HunterLegacyCompat.cs" />
+    <Compile Include="../../Compat/VikingsArcherCompat.cs" Link="Production/VikingsArcherCompat.cs" />
+    <Compile Include="../../SecondaryAttackRuntimeWeaponRebind.cs" Link="Production/SecondaryAttackRuntimeWeaponRebind.cs" />
     <Compile Include="../../LastEquippedShieldSystem.cs" Link="Production/LastEquippedShieldSystem.cs" />
     <Compile Include="../../Compat/MagicPluginCompat.cs" Link="Production/MagicPluginCompat.cs" />
     <Compile Include="../../SecondaryAttackWeaponFamilyResolver.cs" Link="Production/SecondaryAttackWeaponFamilyResolver.cs" />
