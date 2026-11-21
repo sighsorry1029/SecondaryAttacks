@@ -310,9 +310,9 @@ internal static class EpicLootCompat
             RequirePatch("OnAttackTrigger", RollMethod, HarmonyPatchType.Prefix);
             RequirePatch("FireProjectileBurst", PrepareMethod, HarmonyPatchType.Prefix);
             RequirePatch("FireProjectileBurst", _finalizer, HarmonyPatchType.Finalizer);
-            RequirePatch("UseAmmo", _refund, HarmonyPatchType.Postfix, typeof(ItemDrop.ItemData).MakeByRefType());
+            RequirePatch("UseAmmo", _refund, HarmonyPatchType.Postfix);
             if (_modifyDamage != null)
-                RequirePatch("ModifyDamage", _modifyDamage, HarmonyPatchType.Postfix, typeof(HitData), typeof(float));
+                RequirePatch("ModifyDamage", _modifyDamage, HarmonyPatchType.Postfix);
             Patches patches = Harmony.GetPatchInfo(Targets["FireProjectileBurst"]);
             if (patches.Prefixes.Any(p => p.PatchMethod.DeclaringType == PrepareMethod.DeclaringType &&
                     p.PatchMethod.Name == PrepareMethod.Name && p.PatchMethod != PrepareMethod) ||
@@ -340,13 +340,13 @@ internal static class EpicLootCompat
             return field;
         }
 
-        private static void RequirePatch(string targetName, MethodInfo callback, HarmonyPatchType kind, params Type[] parameters)
+        private static void RequirePatch(string targetName, MethodInfo callback, HarmonyPatchType kind)
         {
-            if (!IsRegistered(targetName, callback, kind, parameters))
+            if (!IsRegistered(targetName, callback, kind))
                 throw new NotSupportedException($"EpicLoot {callback.DeclaringType?.Name}.{callback.Name} is not registered as an Attack.{targetName} {kind}.");
         }
 
-        private static bool IsRegistered(string targetName, MethodInfo callback, HarmonyPatchType kind, params Type[] parameters)
+        private static bool IsRegistered(string targetName, MethodInfo callback, HarmonyPatchType kind)
         {
             MethodInfo? target = Targets[targetName];
             Patches? patches = target == null ? null : Harmony.GetPatchInfo(target);
