@@ -20,8 +20,6 @@ internal static class SummonQualityHudSystem
     private static readonly Dictionary<int, HudLifetimeText> ActiveLifetimeTexts = new();
     private static readonly Dictionary<int, CachedTag> TagCache = new();
     private static readonly HashSet<int> RemoveBuffer = new();
-    private static readonly HashSet<int> VisibleCharacters = new();
-    private static readonly List<int> TagRemoveBuffer = new();
     private static readonly Vector3[] HealthCorners = new Vector3[4];
     private static readonly Vector3[] RowCorners = new Vector3[4];
 
@@ -34,13 +32,17 @@ internal static class SummonQualityHudSystem
         }
 
         RemoveBuffer.Clear();
-        VisibleCharacters.Clear();
         foreach (int instanceId in ActiveGroups.Keys)
         {
             RemoveBuffer.Add(instanceId);
         }
 
         foreach (int instanceId in ActiveLifetimeTexts.Keys)
+        {
+            RemoveBuffer.Add(instanceId);
+        }
+
+        foreach (int instanceId in TagCache.Keys)
         {
             RemoveBuffer.Add(instanceId);
         }
@@ -53,7 +55,6 @@ internal static class SummonQualityHudSystem
             }
 
             int instanceId = character.GetInstanceID();
-            VisibleCharacters.Add(instanceId);
             RemoveBuffer.Remove(instanceId);
             UpdateHud(enemyHud, character, hudData, instanceId);
         }
@@ -62,9 +63,8 @@ internal static class SummonQualityHudSystem
         {
             DestroyOwnedGroup(instanceId);
             DestroyLifetimeText(instanceId);
+            TagCache.Remove(instanceId);
         }
-
-        PruneTagCache();
     }
 
     private static void UpdateHud(
@@ -193,26 +193,6 @@ internal static class SummonQualityHudSystem
         SummonQualityPresetTag? tag = character.GetComponent<SummonQualityPresetTag>();
         TagCache[instanceId] = new CachedTag(character, tag, Time.frameCount);
         return tag;
-    }
-
-    private static void PruneTagCache()
-    {
-        TagRemoveBuffer.Clear();
-        foreach (int instanceId in TagCache.Keys)
-        {
-            if (!VisibleCharacters.Contains(instanceId))
-            {
-                TagRemoveBuffer.Add(instanceId);
-            }
-        }
-
-        foreach (int instanceId in TagRemoveBuffer)
-        {
-            TagCache.Remove(instanceId);
-        }
-
-        TagRemoveBuffer.Clear();
-        VisibleCharacters.Clear();
     }
 
     private static GameObject? GetOrCreateLevelGroup(
