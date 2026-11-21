@@ -32,21 +32,8 @@ internal static class SecondaryAttackWeaponConfigNormalizer
         Dictionary<string, NormalizedWeaponConfig> normalizedWeapons = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, NormalizedWeaponConfig> globalRangedPresets = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, NormalizedWeaponConfig> globalBloodMagicPresets = new(StringComparer.OrdinalIgnoreCase);
-        RangedWeaponConfig? rawGlobalRangedPresets = null;
-        foreach ((string prefabName, RangedWeaponConfig weaponConfig) in ranged)
-        {
-            if (string.IsNullOrWhiteSpace(prefabName) || weaponConfig == null)
-            {
-                continue;
-            }
-
-            string normalizedPrefabName = prefabName.Trim();
-            if (normalizedPrefabName.Equals(GlobalFallbackKey, StringComparison.OrdinalIgnoreCase))
-            {
-                rawGlobalRangedPresets = weaponConfig;
-                continue;
-            }
-        }
+        // The YAML loader trims root keys and uses OrdinalIgnoreCase in all three domains.
+        ranged.TryGetValue(GlobalFallbackKey, out RangedWeaponConfig? rawGlobalRangedPresets);
 
         AddGlobalRangedPreset(globalRangedPresets, "barrage", rawGlobalRangedPresets?.Barrage);
         AddGlobalRangedPreset(globalRangedPresets, "volley", rawGlobalRangedPresets?.Volley);
@@ -76,20 +63,7 @@ internal static class SecondaryAttackWeaponConfigNormalizer
             AddNormalizedWeapon(normalizedWeapons, normalizedPrefabName, FromRangedRaw(weaponConfig, fallback), SecondaryAttackYamlDomainRegistry.RangedYamlFileName);
         }
 
-        MeleeWeaponConfig? rawGlobalMeleeFallback = null;
-        foreach ((string prefabName, MeleeWeaponConfig weaponConfig) in melee)
-        {
-            if (string.IsNullOrWhiteSpace(prefabName) || weaponConfig == null)
-            {
-                continue;
-            }
-
-            if (prefabName.Trim().Equals(GlobalFallbackKey, StringComparison.OrdinalIgnoreCase))
-            {
-                rawGlobalMeleeFallback = weaponConfig;
-                break;
-            }
-        }
+        melee.TryGetValue(GlobalFallbackKey, out MeleeWeaponConfig? rawGlobalMeleeFallback);
 
         NormalizedWeaponConfig? globalMeleeFallback = rawGlobalMeleeFallback != null
             ? CreateGlobalMeleeFallback(rawGlobalMeleeFallback)
@@ -110,21 +84,7 @@ internal static class SecondaryAttackWeaponConfigNormalizer
             AddNormalizedWeapon(normalizedWeapons, normalizedPrefabName, FromMeleeRaw(normalizedPrefabName, weaponConfig, globalMeleeFallback), SecondaryAttackYamlDomainRegistry.MeleeYamlFileName);
         }
 
-        BloodMagicWeaponConfig? rawGlobalBloodMagicPresets = null;
-        foreach ((string prefabName, BloodMagicWeaponConfig weaponConfig) in bloodMagic)
-        {
-            if (string.IsNullOrWhiteSpace(prefabName) || weaponConfig == null)
-            {
-                continue;
-            }
-
-            string normalizedPrefabName = prefabName.Trim();
-            if (normalizedPrefabName.Equals(GlobalFallbackKey, StringComparison.OrdinalIgnoreCase))
-            {
-                rawGlobalBloodMagicPresets = weaponConfig;
-                continue;
-            }
-        }
+        bloodMagic.TryGetValue(GlobalFallbackKey, out BloodMagicWeaponConfig? rawGlobalBloodMagicPresets);
 
         AddGlobalBloodMagicPreset(globalBloodMagicPresets, "summonEmpower", rawGlobalBloodMagicPresets?.SummonEmpower);
         AddGlobalBloodMagicPreset(globalBloodMagicPresets, "shieldConvert", rawGlobalBloodMagicPresets?.ShieldConvert);
