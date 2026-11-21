@@ -906,6 +906,11 @@ internal static partial class ProjectileRuntimeSystem
         SpawnProjectile(attack, launchData, spawnPoint, direction);
     }
 
+    internal static bool UsesPerShotBurstEffects(Attack attack)
+    {
+        return EpicLootCompat.HandlesAttack(attack) || PathOfValheimanCompat.HandlesBurst(attack);
+    }
+
     internal static bool FireBurstFire(Attack attack, SecondaryAttackDefinition definition)
     {
         if (definition.Behavior is not ProjectileSecondaryBehavior projectileBehavior)
@@ -921,7 +926,7 @@ internal static partial class ProjectileRuntimeSystem
 
         if (shotCount <= 1)
         {
-            if (EpicLootCompat.HandlesAttack(attack) || PathOfValheimanCompat.HandlesBurst(attack))
+            if (UsesPerShotBurstEffects(attack))
             {
                 ConsumeBurstFireReload(attack);
             }

@@ -27,7 +27,7 @@ foreach ($name in @('TrySelectConfiguredAmmo', 'FindConfiguredAmmo', 'CommitConf
     $text += (Extract-Member $facade $name) + "`n"
 }
 $text += "}`ninternal static partial class ProjectileRuntimeSystem {`n"
-foreach ($name in @('TryFireBurstShot', 'FireBurstFire', 'ConsumeBurstFireReload',
+foreach ($name in @('TryFireBurstShot', 'FireBurstFire', 'UsesPerShotBurstEffects', 'ConsumeBurstFireReload',
     'ShouldDeferBurstFireReloadReset', 'ClearDeferredBurstFireReloadReset', 'CreateProjectileHitData')) {
     $text += (Extract-Member $controllers $name) + "`n"
 }

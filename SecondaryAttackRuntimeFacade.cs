@@ -659,7 +659,7 @@ internal static class SecondaryAttackRuntimeFacade
 
     internal static void ApplyAttackTriggerSideEffects(Attack attack, bool actualBurstShot = false)
     {
-        if (!actualBurstShot && (EpicLootCompat.HandlesAttack(attack) || PathOfValheimanCompat.HandlesBurst(attack)))
+        if (!actualBurstShot && ProjectileRuntimeSystem.UsesPerShotBurstEffects(attack))
         {
             return;
         }
@@ -695,7 +695,7 @@ internal static class SecondaryAttackRuntimeFacade
 
         if (attack.m_requiresReload)
         {
-            if (EpicLootCompat.HandlesAttack(attack) || PathOfValheimanCompat.HandlesBurst(attack) || ProjectileRuntimeSystem.ShouldDeferBurstFireReloadReset(attack))
+            if (ProjectileRuntimeSystem.UsesPerShotBurstEffects(attack) || ProjectileRuntimeSystem.ShouldDeferBurstFireReloadReset(attack))
             {
                 return;
             }
@@ -969,7 +969,7 @@ internal static class SecondaryAttackRuntimeFacade
     {
         attack.m_ammoItem = context.AmmoItem;
         attack.m_lastUsedAmmo = context.AmmoItem;
-        if (!actualBurstShot && (EpicLootCompat.HandlesAttack(attack) || PathOfValheimanCompat.HandlesBurst(attack)))
+        if (!actualBurstShot && ProjectileRuntimeSystem.UsesPerShotBurstEffects(attack))
         {
             return;
         }
@@ -1098,7 +1098,7 @@ internal static class SecondaryAttackRuntimeFacade
 
     private static bool ConsumePerBurstResourcesIfNeeded(Attack attack, bool actualBurstShot = false)
     {
-        if (!attack.m_perBurstResourceUsage || !actualBurstShot && (EpicLootCompat.HandlesAttack(attack) || PathOfValheimanCompat.HandlesBurst(attack)))
+        if (!attack.m_perBurstResourceUsage || !actualBurstShot && ProjectileRuntimeSystem.UsesPerShotBurstEffects(attack))
         {
             return true;
         }
