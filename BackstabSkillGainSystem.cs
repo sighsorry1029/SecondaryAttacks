@@ -1,61 +1,76 @@
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using UnityEngine;
-using Object = UnityEngine.Object;
 
 namespace SecondaryAttacks;
 
 internal static class BackstabSkillGainSystem
 {
-    internal const string GrantSneakSkillRpcName = "SecondaryAttacks_GrantBackstabSneakSkill";
     private const float BackstabTimeDetectionWindow = 1f;
     private static readonly AccessTools.FieldRef<Character, float>? BackstabTimeField = TryCreateBackstabTimeFieldRef();
 
+    private sealed class Observation
+    {
+        internal int Revision;
+        internal float Time;
+    }
+    private static readonly ConditionalWeakTable<Character, Observation> Observations = new();
+
     internal static BackstabDamageState CaptureBackstabState(Character target, HitData hit)
     {
-        if (target == null || hit == null || hit.m_backstabBonus <= 1f)
+        if (target == null || hit == null || !(hit.m_backstabBonus > 1f) ||
+            !SecondaryAttackManager.HasCharacterAuthority(target) || target.GetBaseAI() is not BaseAI ai || !(GetRaiseAmount() > 0f) ||
+            hit.GetAttacker() is not Player attacker || !TryGetBackstabTime(target, out float previous))
         {
-            return BackstabDamageState.Inactive;
+            return default;
         }
 
-        return new BackstabDamageState(true, GetBackstabTime(target));
+        // Capture both participants before vanilla can kill the victim.
+        long receipt = attacker != Player.m_localPlayer && !ai.IsAlerted()
+            ? CharacterEffectNetwork.BeginHit(target, attacker)
+            : 0;
+        int revision = Observations.TryGetValue(target, out Observation last) ? last.Revision : 0;
+        return new BackstabDamageState(attacker, previous, receipt, revision);
     }
 
     internal static void TryGrantForBackstab(Character target, HitData hit, BackstabDamageState state)
     {
-        if (!state.Active || target == null || hit == null)
+        if (state.Attacker == null || hit == null || hit.m_attacker != state.Attacker.GetZDOID() ||
+            !DidBackstabSucceed(target, state.PreviousBackstabTime, out float backstabTime))
         {
             return;
         }
 
-        float amount = GetRaiseAmount();
-        if (amount <= 0f || !DidBackstabSucceed(target, state.PreviousBackstabTime))
-        {
-            return;
-        }
+        // A damage callback can re-enter RPC_Damage on this victim. Both postfixes
+        // can see the same vanilla change, even though only the inner hit earned it.
+        Observation observation = Observations.GetValue(target, _ => new Observation());
+        if (observation.Revision != state.Revision && observation.Time == backstabTime) return;
+        observation.Time = backstabTime;
+        observation.Revision++;
 
-        Character attacker = hit.GetAttacker();
-        if (attacker is not Player player)
+        if (state.Attacker == Player.m_localPlayer)
         {
-            return;
+            GrantLocal(state.Attacker);
         }
-
-        GrantToPlayer(player, amount);
+        else
+        {
+            long receipt = state.Receipt;
+            // Ordinary alerted hits send nothing. A mod can calm an enemy during
+            // damage processing, so still report a verified success while we own it.
+            if (receipt == 0 && SecondaryAttackManager.HasCharacterAuthority(target))
+                receipt = CharacterEffectNetwork.BeginHit(target, state.Attacker);
+            if (receipt != 0) CharacterEffectNetwork.ConfirmHit(receipt);
+        }
     }
 
-    internal static void GrantLocal(Player player, float amount)
+    internal static void GrantLocal(Player player)
     {
-        if (player == null || amount <= 0f)
+        float amount = GetRaiseAmount();
+        if (player != null && player == Player.m_localPlayer && SecondaryAttackManager.HasCharacterAuthority(player) &&
+            amount > 0f && !float.IsInfinity(amount))
         {
-            return;
+            player.RaiseSkill(Skills.SkillType.Sneak, amount);
         }
-
-        float raiseAmount = Mathf.Min(Mathf.Max(0f, amount), GetRaiseAmount());
-        if (raiseAmount <= 0f)
-        {
-            return;
-        }
-
-        player.RaiseSkill(Skills.SkillType.Sneak, raiseAmount);
     }
 
     private static float GetRaiseAmount()
@@ -63,26 +78,12 @@ internal static class BackstabSkillGainSystem
         return Mathf.Max(0f, SecondaryAttacksPlugin.BackstabSneakSkillRaiseAmount?.Value ?? 0f);
     }
 
-    private static bool DidBackstabSucceed(Character target, float previousBackstabTime)
+    private static bool DidBackstabSucceed(Character target, float previousBackstabTime, out float currentBackstabTime)
     {
-        float currentBackstabTime = GetBackstabTime(target);
-        return currentBackstabTime > previousBackstabTime + 0.001f &&
+        return TryGetBackstabTime(target, out currentBackstabTime) &&
+               currentBackstabTime > previousBackstabTime + 0.001f &&
                currentBackstabTime >= Time.time - BackstabTimeDetectionWindow &&
                currentBackstabTime <= Time.time + 0.001f;
-    }
-
-    private static void GrantToPlayer(Player player, float amount)
-    {
-        if ((Object)(object)player == (Object)(object)Player.m_localPlayer)
-        {
-            GrantLocal(player, amount);
-            return;
-        }
-
-        if (SecondaryAttackManager.TryGetCharacterZdo(player, out ZNetView? nview, out _))
-        {
-            nview!.InvokeRPC(GrantSneakSkillRpcName, amount);
-        }
     }
 
     internal static bool TryReduceBackstabTime(Character target, float seconds)
@@ -103,14 +104,9 @@ internal static class BackstabSkillGainSystem
         }
     }
 
-    private static float GetBackstabTime(Character target)
-    {
-        return TryGetBackstabTime(target, out float backstabTime) ? backstabTime : 0f;
-    }
-
     private static bool TryGetBackstabTime(Character target, out float backstabTime)
     {
-        if (target == null || BackstabTimeField == null)
+        if (ReferenceEquals(target, null) || BackstabTimeField == null)
         {
             backstabTime = 0f;
             return false;
@@ -142,16 +138,17 @@ internal static class BackstabSkillGainSystem
 
     internal readonly struct BackstabDamageState
     {
-        internal static BackstabDamageState Inactive => new(false, 0f);
-
-        internal BackstabDamageState(bool active, float previousBackstabTime)
+        internal BackstabDamageState(Player attacker, float previousBackstabTime, long receipt, int revision)
         {
-            Active = active;
+            Attacker = attacker;
             PreviousBackstabTime = previousBackstabTime;
+            Receipt = receipt;
+            Revision = revision;
         }
 
-        internal bool Active { get; }
-
+        internal Player? Attacker { get; }
+        internal long Receipt { get; }
+        internal int Revision { get; }
         internal float PreviousBackstabTime { get; }
     }
 }

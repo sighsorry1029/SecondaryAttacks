@@ -27,12 +27,12 @@ namespace UnityEngine
         public static int Instances;
         public static GameObject? ThrowOnceOnPrefab;
         public static void Destroy(Object value) { }
-        public static GameObject Instantiate(GameObject prefab, Transform parent, bool worldPositionStays = true)
+        public static GameObject Instantiate(GameObject prefab, Transform? parent, bool worldPositionStays = true)
         {
             if(ReferenceEquals(prefab,ThrowOnceOnPrefab)) { ThrowOnceOnPrefab=null;throw new InvalidOperationException("cosmetic instantiate failed"); }
             Instances++;
-            GameObject clone = new(prefab.name);
-            clone.transform.SetParent(parent, worldPositionStays);
+            GameObject clone = new(prefab.name) { Source = prefab };
+            if (parent != null) clone.transform.SetParent(parent, worldPositionStays);
             if (prefab.GetComponent<EquipmentVisual>() != null) clone.AddComponent<EquipmentVisual>();
             return clone;
         }
@@ -52,6 +52,7 @@ namespace UnityEngine
         public Transform transform;
         public int layer;
         public bool active = true;
+        public GameObject? Source;
         public GameObject(string value = "") { name = value; transform = new Transform { gameObject = this }; }
         public T AddComponent<T>() where T : Component
         {
@@ -131,8 +132,8 @@ public class Humanoid : Character
     public Attack? m_currentAttack;
     public bool m_currentAttackIsSecondary=true;
 }
-public class Player : Humanoid { public long GetPlayerID()=>1; }
-public static class Skills { public enum SkillType { Swords,ElementalMagic,BloodMagic } }
+public class Player : Humanoid { public static Player? m_localPlayer; public long GetPlayerID()=>1; }
+public static class Skills { public enum SkillType { Swords,ElementalMagic,BloodMagic,Spears } }
 public class ItemDrop : Component
 {
     public ItemData m_itemData=new();

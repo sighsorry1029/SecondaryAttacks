@@ -20,9 +20,6 @@ internal sealed class SecondaryAttacksCharacterRpc : MonoBehaviour
             return;
         }
 
-        _nview.Register<float, float, float>(StaffRuntimeSystem.ApplySummonEmpowerRpcName, RPC_ApplySummonEmpower);
-        _nview.Register<float, int>(StaffRuntimeSystem.ConvertShieldToHealRpcName, RPC_ConvertShieldToHeal);
-        _nview.Register<float>(BackstabSkillGainSystem.GrantSneakSkillRpcName, RPC_GrantBackstabSneakSkill);
         _nview.Register<Vector3, float>(SneakAmbushSystem.RpcName, RPC_SpawnSneakAmbushVfx);
         _nview.Register<ZDOID, float, float, float>(SneakAmbushSystem.OwnerSmokeRpcName, RPC_ApplySneakAmbushSmoke);
         _nview.Register<int, string>(SweepObserverVisualSystem.RpcName, RPC_SweepVisual);
@@ -30,36 +27,6 @@ internal sealed class SecondaryAttacksCharacterRpc : MonoBehaviour
         _nview.Register<uint, float, double, double>(CleavingThrustTrailVisualSystem.CleavingThrustVisualSessionRpcName, RPC_CleavingThrustVisualSession);
         _nview.Register<int, int, Vector3, Vector3>(BurstObserverPresentationSystem.RpcName, RPC_BurstPresentation);
         _nview.Register(StaffRuntimeSystem.StaffTargetEffectRpcName, RPC_SpawnStaffTargetEffect);
-    }
-
-    private void RPC_ApplySummonEmpower(long sender, float expiry, float moveSpeedFactor, float attackSpeedFactor)
-    {
-        if (_character == null || _nview == null || !_nview.IsValid() || !_nview.IsOwner())
-        {
-            return;
-        }
-
-        StaffRuntimeSystem.ApplySummonEmpowerState(_character, expiry, moveSpeedFactor, attackSpeedFactor);
-    }
-
-    private void RPC_ConvertShieldToHeal(long sender, float healFactor, int shieldStatusEffectHash)
-    {
-        if (_character == null || _nview == null || !_nview.IsValid() || !_nview.IsOwner())
-        {
-            return;
-        }
-
-        StaffRuntimeSystem.ApplyShieldConvertToCharacter(_character, healFactor, shieldStatusEffectHash);
-    }
-
-    private void RPC_GrantBackstabSneakSkill(long sender, float amount)
-    {
-        if (_character is not Player player || _nview == null || !_nview.IsValid() || !_nview.IsOwner())
-        {
-            return;
-        }
-
-        BackstabSkillGainSystem.GrantLocal(player, amount);
     }
 
     private void RPC_SpawnSneakAmbushVfx(long sender, Vector3 position, float yaw)

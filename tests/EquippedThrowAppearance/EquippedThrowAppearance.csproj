@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../ProjectileAccess.cs" Link="Production/ProjectileAccess.cs" />
     <Compile Include="../../CopiedThrowProjectileVisualSystem.cs" Link="Production/CopiedThrowProjectileVisualSystem.cs" />
+    <Compile Include="../../SpearThrowAppearance.cs" Link="Production/SpearThrowAppearance.cs" />
   </ItemGroup>
 </Project>

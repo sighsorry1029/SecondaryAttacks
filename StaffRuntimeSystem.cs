@@ -15,8 +15,6 @@ internal static class StaffRuntimeSystem
     private const string SummonEmpowerAttackCooldownReductionZdoKey = "SecondaryAttacks_SummonEmpowerAttackCooldownReduction";
     private const string ShieldRemainingDisplayZdoKey = "SecondaryAttacks_ShieldRemainingDisplay";
     private const string ShieldDisplayExpiryZdoKey = "SecondaryAttacks_ShieldDisplayExpiry";
-    internal const string ApplySummonEmpowerRpcName = "SecondaryAttacks_ApplySummonEmpower";
-    internal const string ConvertShieldToHealRpcName = "SecondaryAttacks_ConvertShieldToHeal";
     private const string SummonEmpowerPresetName = "summonEmpower";
     private const string ShieldConvertPresetName = "shieldConvert";
     private const string StaffTargetEffectPrefabName = "fx_bloodweapon_hit";
@@ -36,15 +34,9 @@ internal static class StaffRuntimeSystem
         activeAttack.Triggered = true;
         SecondaryAttackManager.PlayTriggeredAttackEffects(attack, activeAttack.Definition.DurabilityFactor);
 
-        if (activeAttack.Definition.BehaviorType == SecondaryAttackBehaviorType.SummonEmpower)
+        if (attack.m_character is Player player)
         {
-            StartSummonEmpower(attack, activeAttack.Definition);
-            return true;
-        }
-
-        if (activeAttack.Definition.BehaviorType == SecondaryAttackBehaviorType.ShieldConvert)
-        {
-            StartShieldConvert(attack, activeAttack.Definition);
+            CastStaffEffect(player, activeAttack.Definition);
         }
 
         return true;
@@ -86,7 +78,7 @@ internal static class StaffRuntimeSystem
         return MeleePresetCooldownSystem.IsReady(humanoid, presetName, cooldown);
     }
 
-    private static bool TryResolveStaffSpecialCooldown(
+    internal static bool TryResolveStaffSpecialCooldown(
         SecondaryAttackDefinition definition,
         out string presetName,
         out MeleePresetCooldownDefinition cooldown)
@@ -110,62 +102,77 @@ internal static class StaffRuntimeSystem
         return false;
     }
 
-    private static void StartSummonEmpower(Attack attack, SecondaryAttackDefinition definition)
+    private static void CastStaffEffect(Player player, SecondaryAttackDefinition definition)
     {
-        if (attack.m_character is not Player player)
-        {
-            return;
-        }
-
-        SummonEmpowerSecondaryBehavior? behavior = definition.Behavior as SummonEmpowerSecondaryBehavior;
-        if (behavior == null)
-        {
-            return;
-        }
-
-        float moveSpeedFactor = Mathf.Max(0.05f, behavior.MoveSpeedFactor);
-        float attackSpeedFactor = Mathf.Max(0.05f, behavior.AttackSpeedFactor);
-        float expiry = (float)SecondaryAttackManager.GetNetworkTimeSeconds() + Mathf.Max(0.1f, behavior.Duration);
+        double castTime = SecondaryAttackManager.GetNetworkTimeSeconds();
         Vector3 origin = player.GetCenterPoint();
-
+        List<ZDOID>? remoteTargets = null;
         foreach (Character candidate in Character.GetAllCharacters())
         {
-            if (!IsMatchingSummonEmpowerTarget(player, candidate, definition, origin))
+            if (!IsStaffTarget(player, candidate, definition, origin))
             {
                 continue;
             }
-
-            ApplySummonEmpower(candidate, expiry, moveSpeedFactor, attackSpeedFactor);
-        }
-    }
-
-    private static void StartShieldConvert(Attack attack, SecondaryAttackDefinition definition)
-    {
-        if (attack.m_character is not Player player)
-        {
-            return;
-        }
-
-        ShieldConvertSecondaryBehavior? behavior = definition.Behavior as ShieldConvertSecondaryBehavior;
-        if (behavior == null)
-        {
-            return;
-        }
-
-        Vector3 origin = player.GetCenterPoint();
-        foreach (Character candidate in Character.GetAllCharacters())
-        {
-            if (!IsValidShieldConvertTarget(player, candidate, behavior.Radius, origin))
+            if (SecondaryAttackManager.HasCharacterAuthority(candidate))
             {
-                continue;
+                ApplyStaffEffect(candidate, definition, castTime);
             }
+            else if (SecondaryAttackManager.TryGetCharacterZdo(candidate, out _, out ZDO? zdo))
+            {
+                (remoteTargets ??= new()).Add(zdo!.m_uid);
+            }
+        }
 
-            ConvertShieldToHeal(
-                candidate,
-                behavior.HealFactor,
-                behavior.ShieldStatusEffectHash);
+        if (remoteTargets != null)
+        {
+            CharacterEffectNetwork.SendCast(player, definition, castTime, remoteTargets);
         }
     }
+
+    internal static bool TryGetStaffDefinition(int weaponHash, bool empower, out SecondaryAttackDefinition definition)
+    {
+        definition = null!;
+        GameObject? weapon = ObjectDB.instance != null ? ObjectDB.instance.GetItemPrefab(weaponHash) : null;
+        return weapon != null && SecondaryAttackRuntimeFacade.TryGetDefinition(weapon.name, out definition) &&
+               (empower ? definition.Behavior is SummonEmpowerSecondaryBehavior : definition.Behavior is ShieldConvertSecondaryBehavior);
+    }
+
+    internal static void ApplyApprovedTarget(Player caster, Character target, SecondaryAttackDefinition definition, double castTime)
+    {
+        if (SecondaryAttackManager.HasCharacterAuthority(target) && IsStaffTarget(caster, target, definition, caster.GetCenterPoint()))
+        {
+            ApplyStaffEffect(target, definition, castTime);
+        }
+    }
+
+    private static bool IsStaffTarget(Player caster, Character target, SecondaryAttackDefinition definition, Vector3 origin)
+    {
+        return definition.Behavior switch
+        {
+            SummonEmpowerSecondaryBehavior => IsMatchingSummonEmpowerTarget(caster, target, definition, origin),
+            ShieldConvertSecondaryBehavior shield => IsValidShieldConvertTarget(caster, target, shield.Radius, origin),
+            _ => false
+        };
+    }
+
+    private static void ApplyStaffEffect(Character target, SecondaryAttackDefinition definition, double castTime)
+    {
+        if (definition.Behavior is SummonEmpowerSecondaryBehavior empower)
+        {
+            float expiry = (float)castTime + Mathf.Max(0.1f, empower.Duration);
+            if (IsFinite(expiry) && expiry > (float)SecondaryAttackManager.GetNetworkTimeSeconds() &&
+                IsFinite(empower.MoveSpeedFactor) && IsFinite(empower.AttackSpeedFactor))
+            {
+                ApplySummonEmpowerState(target, expiry, empower.MoveSpeedFactor, empower.AttackSpeedFactor);
+            }
+        }
+        else if (definition.Behavior is ShieldConvertSecondaryBehavior shield && IsFinite(shield.HealFactor))
+        {
+            ApplyShieldConvertToCharacter(target, shield.HealFactor, shield.ShieldStatusEffectHash);
+        }
+    }
+
+    private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
     private static bool IsMatchingSummonEmpowerTarget(Player player, Character candidate, SecondaryAttackDefinition definition, Vector3 origin)
     {
@@ -180,7 +187,7 @@ internal static class StaffRuntimeSystem
             return false;
         }
 
-        if ((candidate.GetCenterPoint() - origin).sqrMagnitude > behavior.Radius * behavior.Radius)
+        if (!WithinRadius(candidate, origin, behavior.Radius))
         {
             return false;
         }
@@ -190,6 +197,12 @@ internal static class StaffRuntimeSystem
             string.Equals(sourcePrefab, prefabName, StringComparison.OrdinalIgnoreCase));
     }
 
+    private static bool WithinRadius(Character candidate, Vector3 origin, float radius)
+    {
+        float distanceSquared = (candidate.GetCenterPoint() - origin).sqrMagnitude;
+        return IsFinite(radius) && radius >= 0f && IsFinite(distanceSquared) && distanceSquared <= (double)radius * radius;
+    }
+
     private static bool IsValidShieldConvertTarget(Player player, Character candidate, float radius, Vector3 origin)
     {
         if (candidate == null || candidate.IsDead())
@@ -197,7 +210,7 @@ internal static class StaffRuntimeSystem
             return false;
         }
 
-        if ((candidate.GetCenterPoint() - origin).sqrMagnitude > radius * radius)
+        if (!WithinRadius(candidate, origin, radius))
         {
             return false;
         }
@@ -205,49 +218,7 @@ internal static class StaffRuntimeSystem
         return candidate == player || !BaseAI.IsEnemy(player, candidate);
     }
 
-    private static void ApplySummonEmpower(Character target, float expiry, float moveSpeedFactor, float attackSpeedFactor)
-    {
-        if (target == null)
-        {
-            return;
-        }
-
-        if (SecondaryAttackManager.HasCharacterAuthority(target))
-        {
-            ApplySummonEmpowerState(target, expiry, moveSpeedFactor, attackSpeedFactor);
-            return;
-        }
-
-        if (!SecondaryAttackManager.TryGetCharacterZdo(target, out ZNetView? nview, out _))
-        {
-            return;
-        }
-
-        nview!.InvokeRPC(ApplySummonEmpowerRpcName, expiry, moveSpeedFactor, attackSpeedFactor);
-    }
-
-    private static void ConvertShieldToHeal(Character target, float healFactor, int shieldStatusEffectHash)
-    {
-        if (target == null)
-        {
-            return;
-        }
-
-        if (SecondaryAttackManager.HasCharacterAuthority(target))
-        {
-            ApplyShieldConvertToCharacter(target, healFactor, shieldStatusEffectHash);
-            return;
-        }
-
-        if (!SecondaryAttackManager.TryGetCharacterZdo(target, out ZNetView? nview, out _))
-        {
-            return;
-        }
-
-        nview!.InvokeRPC(ConvertShieldToHealRpcName, healFactor, shieldStatusEffectHash);
-    }
-
-    internal static void ApplySummonEmpowerState(Character character, float expiry, float moveSpeedFactor, float attackSpeedFactor)
+    private static void ApplySummonEmpowerState(Character character, float expiry, float moveSpeedFactor, float attackSpeedFactor)
     {
         if (!SecondaryAttackManager.TryGetCharacterZdo(character, out _, out ZDO? zdo))
         {
@@ -261,7 +232,7 @@ internal static class StaffRuntimeSystem
         BroadcastStaffTargetEffect(character);
     }
 
-    internal static bool ApplyShieldConvertToCharacter(Character character, float healFactor, int shieldStatusEffectHash)
+    private static bool ApplyShieldConvertToCharacter(Character character, float healFactor, int shieldStatusEffectHash)
     {
         if (character == null || character.IsDead() || healFactor <= 0f)
         {
@@ -275,6 +246,7 @@ internal static class StaffRuntimeSystem
         }
 
         float healAmount = Mathf.Max(0f, remaining * healFactor);
+        if (!IsFinite(healAmount)) return false;
         if (healAmount > 0f)
         {
             character.Heal(healAmount);

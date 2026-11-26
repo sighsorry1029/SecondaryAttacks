@@ -19,6 +19,7 @@ internal static class CopiedThrowProjectileVisualSystem
     private const string CopiedThrowProjectileVisualRootName = "SecondaryAttacks_CopiedThrowVisualRoot";
     private const string CopiedThrowProjectileSpinRootName = "SecondaryAttacks_CopiedThrowSpinRoot";
     internal const string EquippedAppearanceKey = "SecondaryAttacks_EquippedThrowAppearance";
+    internal const string AppearancePlayerKey = "SecondaryAttacks_SpearAppearancePlayer";
     private const float SpinStateEpsilonSqr = 0.0001f;
 
     private static readonly List<Attack> ActiveCopiedThrowBursts = new();
@@ -67,13 +68,23 @@ internal static class CopiedThrowProjectileVisualSystem
                 !SecondaryAttackRuntimeFacade.TryGetDefinition(weapon, out SecondaryAttackDefinition definition) ||
                 definition.Behavior is not CopiedSecondaryBehavior) return;
             long packed = ProjectileAccess.CaptureEquippedAppearance(owner, weapon);
-            if (packed != 0L) AttackAppearances.Add(attack, new EquippedAppearance(packed));
+            int? localHash = null;
+            long playerId = 0L;
+            if (owner is Player player && player == Player.m_localPlayer && weapon.m_shared?.m_skillType == Skills.SkillType.Spears &&
+                ReferenceEquals(player.RightItem, weapon) && SpearThrowAppearance.CapturePreview is { } capture)
+            {
+                playerId = player.GetPlayerID();
+                try { localHash = capture(player, weapon); }
+                catch (Exception e) { ReportAppearanceFailure(e); }
+            }
+            if (packed != 0L || localHash.GetValueOrDefault() != 0)
+                AttackAppearances.Add(attack, new EquippedAppearance(packed, playerId, localHash));
         }
         catch (Exception exception) { ReportAppearanceFailure(exception); }
     }
 
-    internal static long GetAttackAppearance(Attack attack) =>
-        AttackAppearances.TryGetValue(attack, out EquippedAppearance? value) ? value.Packed : 0L;
+    internal static EquippedAppearance? GetAttackAppearance(Attack attack) =>
+        AttackAppearances.TryGetValue(attack, out EquippedAppearance? value) ? value : null;
 
     private static void ReportAppearanceFailure(Exception exception)
     {
@@ -82,10 +93,17 @@ internal static class CopiedThrowProjectileVisualSystem
         SecondaryAttacksPlugin.ModLogger.LogWarning($"Equipped throw appearance unavailable; using the weapon visual: {exception.Message}");
     }
 
-    private sealed class EquippedAppearance
+    internal sealed class EquippedAppearance
     {
-        internal EquippedAppearance(long packed) { Packed = packed; }
+        internal EquippedAppearance(long packed, long playerId = 0, int? previewHash = null)
+        {
+            Packed = packed;
+            PlayerId = playerId;
+            PreviewHash = previewHash;
+        }
         internal long Packed { get; }
+        internal long PlayerId { get; }
+        internal int? PreviewHash { get; }
     }
 
     private sealed class AppearanceVisualState
@@ -96,6 +114,7 @@ internal static class CopiedThrowProjectileVisualSystem
         internal GameObject? VariantVisual;
         internal GameObject? PreviousVisual;
         internal bool Applying;
+        internal int? LocalHash;
     }
 
     internal readonly struct BurstScope
@@ -120,7 +139,7 @@ internal static class CopiedThrowProjectileVisualSystem
             ThrowProjectileVisualSpin.AxisMode spinAxisMode,
             Vector3 visualRotationOffset,
             bool skipVisualSwap,
-            long equippedAppearance = 0L)
+            EquippedAppearance? appearance = null)
         {
             Weapon = weapon;
             VisualPrefabName = visualPrefabName;
@@ -129,7 +148,7 @@ internal static class CopiedThrowProjectileVisualSystem
             SpinAxisMode = spinAxisMode;
             VisualRotationOffset = visualRotationOffset;
             SkipVisualSwap = skipVisualSwap;
-            EquippedAppearance = equippedAppearance;
+            Appearance = appearance;
         }
 
         public ItemDrop.ItemData? Weapon { get; }
@@ -146,10 +165,12 @@ internal static class CopiedThrowProjectileVisualSystem
 
         public bool SkipVisualSwap { get; }
 
-        public long EquippedAppearance { get; }
+        public EquippedAppearance? Appearance { get; }
 
         public bool Active => Weapon?.m_dropPrefab != null && !string.IsNullOrEmpty(VisualPrefabName);
     }
+
+    internal static bool IsActiveBurst(Attack attack) => ActiveCopiedThrowBursts.Contains(attack);
 
     internal static BurstScope BeginBurst(Attack attack)
     {
@@ -269,19 +290,32 @@ internal static class CopiedThrowProjectileVisualSystem
         if (!_equippedVisualLookupInstalled) return false;
         try
         {
-            long packed = view.GetZDO().GetLong(EquippedAppearanceKey);
+            ZDO zdo = view.GetZDO();
+            long packed = zdo.GetLong(EquippedAppearanceKey);
             AppearanceVisualState state = AppearanceVisualStates.GetValue(projectile, _ => new AppearanceVisualState());
+            if (state.LocalHash is int localHash)
+                packed = ProjectileAccess.PackAppearance(localHash, 0);
+            else if (packed != 0 && SpearThrowAppearance.ShowOriginal is { } showOriginal)
+            {
+                long thrower = zdo.GetLong(AppearancePlayerKey);
+                if (thrower != 0 && showOriginal(thrower)) packed = 0L;
+            }
             ObjectDB? database = ObjectDB.instance;
             if (state.Packed == packed && state.Database == database) return false;
             state.Packed = packed;
             state.Database = database;
+            bool replacingAppliedLook = state.Prefab != null && ProjectileAccess.HasChangedVisual(projectile);
             state.Prefab = null;
-            if (packed == 0L || database == null || ProjectileAccess.AppearanceVariant(packed) < 0) return false;
-            GameObject? prefab = database.GetItemPrefab(ProjectileAccess.AppearancePrefabHash(packed));
-            if (prefab == null || prefab.GetComponent<ItemDrop>() == null || ResolveAttachGameObject(prefab) == null) return false;
-            state.Prefab = prefab;
-            state.VariantVisual = null;
-            if (!ProjectileAccess.HasChangedVisual(projectile)) return false;
+            if (packed != 0L && database != null && ProjectileAccess.AppearanceVariant(packed) >= 0)
+            {
+                GameObject? prefab = database.GetItemPrefab(ProjectileAccess.AppearancePrefabHash(packed));
+                if (prefab != null && prefab.GetComponent<ItemDrop>() != null && ResolveAttachGameObject(prefab) != null)
+                {
+                    state.Prefab = prefab;
+                    state.VariantVisual = null;
+                }
+            }
+            if (!replacingAppliedLook && (state.Prefab == null || !ProjectileAccess.HasChangedVisual(projectile))) return false;
             ProjectileAccess.ResetVisual(projectile);
             // Let vanilla replace its current mesh directly, rather than returning to the empty preparation root.
             return true;
@@ -367,10 +401,7 @@ internal static class CopiedThrowProjectileVisualSystem
             return;
         }
 
-        if (!context.SkipVisualSwap)
-        {
-            ApplyCurrentWeaponVisual(projectile, context);
-        }
+        ApplyCurrentWeaponVisual(projectile, context);
 
         ApplyHitEffects(projectile, context.HitEffectPrefabs);
     }
@@ -383,14 +414,14 @@ internal static class CopiedThrowProjectileVisualSystem
     internal static SpawnedProjectileVisualContext CreateSpawnedProjectileVisualContext(
         ItemDrop.ItemData weapon,
         GameObject? sourceProjectilePrefab,
-        long equippedAppearance = 0L)
+        EquippedAppearance? appearance = null)
     {
         return CreateSpawnedProjectileVisualContext(
             weapon,
             sourceProjectilePrefab,
             definition: null,
             includeHitEffects: true,
-            equippedAppearance);
+            appearance);
     }
 
     private static SpawnedProjectileVisualContext CreateSpawnedProjectileVisualContext(
@@ -398,18 +429,18 @@ internal static class CopiedThrowProjectileVisualSystem
         GameObject? sourceProjectilePrefab,
         SecondaryAttackDefinition? definition,
         bool includeHitEffects,
-        long equippedAppearance = 0L)
+        EquippedAppearance? appearance = null)
     {
         if (weapon?.m_dropPrefab == null)
         {
             return default;
         }
 
-        if (!_equippedVisualLookupInstalled) equippedAppearance = 0L;
+        if (!_equippedVisualLookupInstalled) appearance = null;
 
-        bool skipVisualSwap = equippedAppearance == 0L && UsesNativeProjectileVisual(weapon, sourceProjectilePrefab);
+        bool skipVisualSwap = (appearance?.Packed ?? 0L) == 0L && UsesNativeProjectileVisual(weapon, sourceProjectilePrefab);
         GameObject? attachPrefab = null;
-        if (!skipVisualSwap)
+        if (!skipVisualSwap || (appearance?.PreviewHash ?? 0) != 0)
         {
             attachPrefab = ResolveAttachGameObject(weapon.m_dropPrefab);
         }
@@ -425,7 +456,7 @@ internal static class CopiedThrowProjectileVisualSystem
             spinAxisMode,
             ResolveConfiguredCopiedThrowVisualRotationOffset(definition),
             skipVisualSwap,
-            equippedAppearance);
+            appearance);
     }
 
     internal static bool UsesNativeProjectileVisual(ItemDrop.ItemData weapon, GameObject? sourceProjectilePrefab)
@@ -554,11 +585,16 @@ internal static class CopiedThrowProjectileVisualSystem
 
     private static void ApplyCurrentWeaponVisual(Projectile projectile, SpawnedProjectileVisualContext context)
     {
-        if (!context.Active || context.SkipVisualSwap)
+        if (!context.Active) return;
+        if (context.SkipVisualSwap)
         {
+            // Only the thrower sees a draft over an otherwise native projectile.
+            if ((context.Appearance?.PreviewHash ?? 0) != 0) ApplyLocalFallbackVisual(projectile, context);
             return;
         }
 
+        if (context.Appearance?.PreviewHash is int preview)
+            AppearanceVisualStates.GetValue(projectile, _ => new AppearanceVisualState()).LocalHash = preview;
         PrepareProjectileForVisualSwap(projectile);
         MarkCopiedThrowProjectile(projectile, context);
 
@@ -633,7 +669,13 @@ internal static class CopiedThrowProjectileVisualSystem
         zdo.Set(CopiedThrowProjectileSpinAxisKey, ToProjectileSpinAxisString(context.SpinAxisMode));
         zdo.Set(CopiedThrowProjectileRotationOffsetKey, SerializeVector3(context.VisualRotationOffset));
         // One atomic value; s_visual remains the source weapon used by effects/definition lookup.
-        try { zdo.Set(EquippedAppearanceKey, context.EquippedAppearance); }
+        try
+        {
+            var appearance = context.Appearance;
+            if (appearance != null && appearance.Packed != 0 && appearance.PlayerId != 0)
+                zdo.Set(AppearancePlayerKey, appearance.PlayerId);
+            zdo.Set(EquippedAppearanceKey, appearance?.Packed ?? 0L);
+        }
         catch (Exception exception) { ReportAppearanceFailure(exception); }
     }
 
@@ -703,26 +745,35 @@ internal static class CopiedThrowProjectileVisualSystem
         int variant = context.Weapon!.m_variant;
         try
         {
-            if (context.EquippedAppearance != 0L && ObjectDB.instance != null)
+            int? localHash = context.Appearance?.PreviewHash;
+            long selected = localHash.HasValue ? ProjectileAccess.PackAppearance(localHash.Value, 0) : context.Appearance?.Packed ?? 0L;
+            if (selected != 0L && ObjectDB.instance != null)
             {
-                GameObject? cosmeticPrefab = ObjectDB.instance.GetItemPrefab(ProjectileAccess.AppearancePrefabHash(context.EquippedAppearance));
+                GameObject? cosmeticPrefab = ObjectDB.instance.GetItemPrefab(ProjectileAccess.AppearancePrefabHash(selected));
                 GameObject? cosmeticAttach = cosmeticPrefab != null ? ResolveAttachGameObject(cosmeticPrefab) : null;
                 if (cosmeticAttach != null)
                 {
                     attachPrefab = cosmeticAttach;
-                    variant = ProjectileAccess.AppearanceVariant(context.EquippedAppearance);
+                    variant = ProjectileAccess.AppearanceVariant(selected);
                 }
             }
         }
         catch (Exception exception) { ReportAppearanceFailure(exception); }
+        if (context.SkipVisualSwap && attachPrefab == context.AttachPrefab) return;
         GameObject? previousVisual = projectile.m_visual;
         GameObject visual;
-        try { visual = Object.Instantiate(attachPrefab, projectile.transform, false); }
+        try { visual = Object.Instantiate(attachPrefab, context.SkipVisualSwap ? null : projectile.transform, false); }
         catch (Exception exception) when (attachPrefab != context.AttachPrefab)
         {
             ReportAppearanceFailure(exception);
+            if (context.SkipVisualSwap) return;
             visual = Object.Instantiate(context.AttachPrefab, projectile.transform, false);
             variant = context.Weapon!.m_variant;
+        }
+        if (context.SkipVisualSwap)
+        {
+            HideSourcePresentation(projectile);
+            visual.transform.SetParent(projectile.transform, false);
         }
         visual.name = $"{attachPrefab.name}(ProjectileVisual)";
         visual.transform.localPosition = Vector3.zero;

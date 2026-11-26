@@ -35,7 +35,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
     internal const string CreatureLevelControlGuid = "org.bepinex.plugins.creaturelevelcontrol";
     internal const string StarLevelSystemGuid = "MidnightsFX.StarLevelSystem";
     internal const string ModName = "SecondaryAttacks";
-    internal const string ModVersion = "1.2.23";
+    internal const string ModVersion = "1.2.24";
     internal const string Author = "sighsorry";
     private const string ModGUID = $"{Author}.{ModName}";
     private static string ConfigFileName = $"{ModGUID}.cfg";
@@ -140,6 +140,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
             RegisterWorldApplySettingHandlers();
             Assembly assembly = Assembly.GetExecutingAssembly();
             _harmony.PatchAll(assembly);
+            CharacterEffectNetwork.Enable();
             SecondaryAttackFacade.Initialize();
             SetupWatcher();
 
@@ -154,6 +155,7 @@ public class SecondaryAttacksPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        CharacterEffectNetwork.Disable();
         _watcher?.Dispose();
         _watcher = null;
         _configReloadDebouncer?.Dispose();

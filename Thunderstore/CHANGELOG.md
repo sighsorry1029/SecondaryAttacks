@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.24
+
+- Summon Empower and Shield Convert now send remote casts through the server. The server checks the caster and equipped staff, and each target's owner checks eligibility and applies the configured effect once. A duplicate request can no longer consume a newly applied shield. Update the host or dedicated server and all clients together for these effects and backstab rewards.
+- Remote backstabs now grant Sneak experience once per confirmed hit. A lethal hit can still award experience after the victim disappears, and a reconnect discards rewards from the previous connection.
+- Added optional appearance hooks for copied spear throws and Spear Rain. A preview stays local to the thrower. Other players see the equipped appearance and can use an appearance mod to display the original spear instead.
+- Simplified Burst timing, EpicLoot patch checks, summon HUD cleanup and YAML preset lookup. Rewrote the README with paired attack demonstrations and links to the default presets.
+- Checked the merged DLL against the original Valheim 1.0.30 Windows client and dedicated-server assemblies. The compatibility checker now verifies the iterator method that runs a summon. Live multiplayer validation is still pending.
+
 ## 1.2.23
 
 - Added optional Vikings Archer compatibility, reviewed against 1.2.9. When installed, all weapons with primary bow draw enabled, including vanilla and other mods' bows, skip automatic SecondaryAttacks presets and explicit prefab YAML overrides, even without a manual equipped.

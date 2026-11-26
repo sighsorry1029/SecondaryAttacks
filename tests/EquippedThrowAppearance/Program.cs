@@ -2,6 +2,7 @@ using SecondaryAttacks;
 using UnityEngine;
 using HarmonyLib;
 using System.Reflection.Emit;
+using EquippedAppearance = SecondaryAttacks.CopiedThrowProjectileVisualSystem.EquippedAppearance;
 
 int passed=0;
 void Check(bool value,string name)
@@ -50,11 +51,12 @@ weapon.m_shared.m_itemType=ItemDrop.ItemData.ItemType.OneHandedWeapon;weapon.m_s
 
 Attack attack=new(){m_weapon=weapon,m_character=player,m_attackProjectile=new("throwTemplate")};
 CopiedThrowProjectileVisualSystem.CaptureAttackAppearance(attack,player,weapon);
-long atStart=CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack);
+var atStart=CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack);
 player.RightItem=null;playerView.Data.Set(ZDOVars.s_rightItem,0);
-Check(atStart!=0L && CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack)==atStart,"attack snapshot survives unequip");
+Check(atStart != null && atStart.Packed == ProjectileAccess.PackAppearance(cosmetic.name.GetStableHashCode(), 0) &&
+      CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack)==atStart,"attack snapshot survives unequip");
 Projectile projectile=NewProjectile();projectile.m_weapon=weapon;projectile.m_spawnItem=weapon;projectile.m_respawnItemOnHit=true;
-var context=CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,snapshot);
+var context=CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,new EquippedAppearance(snapshot));
 int before=UnityEngine.Object.Instances;
 CopiedThrowProjectileVisualSystem.ApplyCurrentWeaponVisualForSpawnedProjectile(projectile,context);
 ZDO projectileData=projectile.GetComponent<ZNetView>()!.Data;
@@ -81,17 +83,17 @@ Projectile unauthorized=NewProjectile(false);CopiedThrowProjectileVisualSystem.A
 Check(unauthorized.GetComponent<ZNetView>()!.Data.Values.Count==0,"non-owner writes no appearance or source keys");
 
 Projectile missing=NewProjectile();long absent=ProjectileAccess.PackAppearance(123456789,4);
-CopiedThrowProjectileVisualSystem.ApplyCurrentWeaponVisualForSpawnedProjectile(missing,CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,absent));
+CopiedThrowProjectileVisualSystem.ApplyCurrentWeaponVisualForSpawnedProjectile(missing,CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,new EquippedAppearance(absent)));
 lookups=ObjectDB.instance.CosmeticLookups;before=UnityEngine.Object.Instances;
 for(int i=0;i<100;i++)missing.UpdateVisual();
 Check(missing.m_changedVisual && UnityEngine.Object.Instances==before && ObjectDB.instance.CosmeticLookups==lookups,"unavailable cosmetic uses normal visual without repeated failed lookups");
 weapon.m_shared.m_secondaryAttack.m_attackProjectile=attack.m_attackProjectile;
 Check(CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile).SkipVisualSwap,"native projectile remains untouched without appearance override");
-Check(!CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,snapshot).SkipVisualSwap,"native copied melee throw accepts captured cosmetic only");
+Check(!CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,new EquippedAppearance(snapshot)).SkipVisualSwap,"native copied melee throw accepts captured cosmetic only");
 var followup=CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,atStart);
 player.RightItem=weapon;playerView.Data.Set(ZDOVars.s_rightItem,original.name.GetStableHashCode());
 CopiedThrowProjectileVisualSystem.CaptureAttackAppearance(attack,player,weapon);
-Check(CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack)==0L && followup.EquippedAppearance==atStart,"new start clears stale attack state while followup keeps original snapshot");
+Check(CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack)==null && followup.Appearance==atStart,"new start clears stale attack state while followup keeps original snapshot");
 Projectile failure=NewProjectile();failure.m_spawnItem=weapon;failure.m_weapon=weapon;
 UnityEngine.Object.ThrowOnceOnPrefab=cosmetic.transform.Find("attach")!.gameObject;
 CopiedThrowProjectileVisualSystem.ApplyCurrentWeaponVisualForSpawnedProjectile(failure,context);
@@ -99,12 +101,56 @@ Check(failure.m_changedVisual && ReferenceEquals(failure.m_spawnItem,weapon) && 
 Exception unrelated=new InvalidOperationException("other mod");
 Check(ReferenceEquals(unrelated,CopiedThrowProjectileVisualSystem.RestoreAfterAppearanceFailure(failure,unrelated)),"unrelated exception remains visible");
 var label=new DynamicMethod("labels",typeof(void),Type.EmptyTypes).GetILGenerator().DefineLabel();
+GameObject draft = Prefab("SpearDraft");
+int? selected = draft.name.GetStableHashCode();
+bool remoteOriginal = false;
+Player.m_localPlayer = player;
+weapon.m_shared.m_skillType = Skills.SkillType.Spears;
+weapon.m_shared.m_secondaryAttack.m_attackProjectile = attack.m_attackProjectile;
+player.RightItem = weapon;
+Action unregister = SpearThrowAppearance.Register((p, item) => selected, id => remoteOriginal && id == player.GetPlayerID());
+CopiedThrowProjectileVisualSystem.CaptureAttackAppearance(attack, player, weapon);
+var draftOnly = CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack);
+var draftContext = CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon, attack.m_attackProjectile, draftOnly);
+var local = NewProjectile();
+selected = null;
+CopiedThrowProjectileVisualSystem.ApplyCurrentWeaponVisualForSpawnedProjectile(local, draftContext);
+Check(local.m_visual.Source == draft.transform.Find("attach")!.gameObject && local.GetComponent<ZNetView>()!.Data.Values.Count == 0,
+    "a preview-only copied native spear uses the launch snapshot locally and sends no visual data");
+
+selected = 0;
+playerView.Data.Set(ZDOVars.s_rightItem, cosmetic.name.GetStableHashCode());
+CopiedThrowProjectileVisualSystem.CaptureAttackAppearance(attack, player, weapon);
+var captured = CopiedThrowProjectileVisualSystem.GetAttackAppearance(attack);
+var originalDraft = CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon, attack.m_attackProjectile, captured);
+var initial = NewProjectile();
+CopiedThrowProjectileVisualSystem.ApplyCurrentWeaponVisualForSpawnedProjectile(initial, originalDraft);
+Check(initial.m_visual.Source == original.transform.Find("attach")!.gameObject &&
+    initial.GetComponent<ZNetView>()!.Data.GetLong(CopiedThrowProjectileVisualSystem.EquippedAppearanceKey) == ProjectileAccess.PackAppearance(cosmetic.name.GetStableHashCode(),0),
+    "a private Original draft displays the source while publishing only the registered spear");
+selected = draft.name.GetStableHashCode();
+CopiedThrowProjectileVisualSystem.CaptureAttackAppearance(attack, player, weapon);
+var rainProjectile = NewProjectile();
+CopiedThrowProjectileVisualSystem.ApplyCurrentWeaponVisualForSpawnedProjectile(rainProjectile, originalDraft);
+Check(rainProjectile.m_visual.Source == original.transform.Find("attach")!.gameObject, "follow-ups retain their source attack's private Original draft");
+
+var observer = NewProjectile(true); // ownership can transfer to a client that did not throw the spear
+var observerData = observer.GetComponent<ZNetView>()!.Data;
+foreach (var pair in initial.GetComponent<ZNetView>()!.Data.Values) observerData.Values.Add(pair.Key, pair.Value);
+observer.UpdateVisual();
+Check(observer.m_visual.Source == cosmetic.transform.Find("attach")!.gameObject, "observers see the confirmed look");
+remoteOriginal = true;
+observer.UpdateVisual();
+Check(observer.m_visual.Source == original.transform.Find("attach")!.gameObject, "remote original toggle uses throwing player identity, including after authority transfer");
+unregister();
+observer.UpdateVisual();
+Check(observer.m_visual.Source == cosmetic.transform.Find("attach")!.gameObject, "removing the optional viewer policy restores the network look");
 var originalCall=new CodeInstruction(OpCodes.Callvirt,lookup);originalCall.labels.Add(label);originalCall.blocks.Add(new object());
 rewritten=CopiedThrowProjectileVisualSystem.RewriteVisualPrefabLookup(new[]{originalCall}).ToList();
 Check(rewritten[0].labels.Contains(label) && rewritten[0].blocks.Count==1 && rewritten[1].labels.Count==0,"transpiler transfers branch and exception labels to inserted instance load");
 var untouched=new CodeInstruction(OpCodes.Ret);
 var mismatch=CopiedThrowProjectileVisualSystem.RewriteVisualPrefabLookup(new[]{untouched}).ToList();
-Check(mismatch.Count==1 && ReferenceEquals(mismatch[0],untouched) && CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,snapshot).SkipVisualSwap,"zero lookup match leaves IL and native fallback untouched");
+Check(mismatch.Count==1 && ReferenceEquals(mismatch[0],untouched) && CopiedThrowProjectileVisualSystem.CreateSpawnedProjectileVisualContext(weapon,attack.m_attackProjectile,new EquippedAppearance(snapshot)).SkipVisualSwap,"zero lookup match leaves IL and native fallback untouched");
 var firstCall=new CodeInstruction(OpCodes.Callvirt,lookup);var secondCall=new CodeInstruction(OpCodes.Callvirt,lookup);
 mismatch=CopiedThrowProjectileVisualSystem.RewriteVisualPrefabLookup(new[]{firstCall,secondCall}).ToList();
 Check(mismatch.Count==2 && firstCall.Calls(lookup) && secondCall.Calls(lookup),"ambiguous lookup matches disable cosmetic feature without mutating IL");

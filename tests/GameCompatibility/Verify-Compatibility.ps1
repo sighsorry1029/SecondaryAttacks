@@ -75,9 +75,11 @@ try {
         foreach ($site in $patchSites) {
             $arguments = $site.Attribute.ConstructorArguments
             $targetType = $arguments[0].Value.Resolve()
+            $methodType = 0
             $methodTypeArgument = $arguments[1].Type.FullName -eq 'HarmonyLib.MethodType'
             if ($methodTypeArgument) {
-                $name = switch ([int]$arguments[1].Value) {
+                $methodType = [int]$arguments[1].Value
+                $name = switch ($methodType) {
                     3 { '.ctor' }
                     4 { '.cctor' }
                     default { $null }
@@ -91,12 +93,44 @@ try {
                 $name = [string]$arguments[1].Value
             }
             $candidates = @($targetType.Methods | Where-Object Name -eq $name)
-            if ($arguments.Count -gt 2) {
-                $signature = (@($arguments[2].Value | ForEach-Object { $_.Value.FullName }) -join ',')
-                $candidates = @($candidates | Where-Object { ($_.Parameters.ParameterType.FullName -join ',') -eq $signature })
+            $unsupportedArgument = $false
+            for ($i = 2; $i -lt $arguments.Count; $i++) {
+                $argument = $arguments[$i]
+                if ($argument.Type.FullName -eq 'System.Type[]') {
+                    $signature = (@($argument.Value | ForEach-Object { $_.Value.FullName }) -join ',')
+                    $candidates = @($candidates | Where-Object { ($_.Parameters.ParameterType.FullName -join ',') -eq $signature })
+                }
+                elseif ($argument.Type.FullName -eq 'HarmonyLib.MethodType' -and [int]$argument.Value -eq 5) {
+                    $methodType = 5 # Enumerator: Harmony patches MoveNext, not the factory.
+                }
+                else {
+                    $failures.Add("Unsupported Harmony argument $($argument.Type.FullName)=$($argument.Value) in $($type.FullName)")
+                    $unsupportedArgument = $true
+                }
             }
+            if ($unsupportedArgument) { continue }
             if ($candidates.Count -ne 1) { $failures.Add("Patch target $($targetType.FullName)::$name has $($candidates.Count) candidates in $($type.FullName)"); continue }
             $target = $candidates[0]
+            if ($methodType -eq 5) {
+                $iteratorAttributes = @($target.CustomAttributes | Where-Object { $_.AttributeType.FullName -eq 'System.Runtime.CompilerServices.IteratorStateMachineAttribute' })
+                if ($iteratorAttributes.Count -ne 1 -or $iteratorAttributes[0].ConstructorArguments.Count -ne 1) {
+                    $failures.Add("Missing unique iterator state machine for $target in $($type.FullName)")
+                    continue
+                }
+                $iteratorType = $iteratorAttributes[0].ConstructorArguments[0].Value.Resolve()
+                $moveNext = @($iteratorType.Methods | Where-Object {
+                    $_.Name -eq 'MoveNext' -and !$_.IsStatic -and $_.ReturnType.FullName -eq 'System.Boolean' -and $_.Parameters.Count -eq 0 -and $_.HasBody
+                })
+                $constructors = @($target.Body.Instructions | Where-Object {
+                    $_.OpCode.Code -eq [Mono.Cecil.Cil.Code]::Newobj -and $_.Operand.DeclaringType.FullName -eq $iteratorType.FullName
+                })
+                if ($moveNext.Count -ne 1 -or $constructors.Count -ne 1) {
+                    $failures.Add("Invalid iterator factory/MoveNext contract for $target in $($type.FullName)")
+                    continue
+                }
+                $targetType = $iteratorType
+                $target = $moveNext[0]
+            }
             [void]$targets.Add($target.FullName)
             foreach ($patch in $site.Methods) {
                 foreach ($parameter in $patch.Parameters) {
@@ -114,6 +148,7 @@ try {
     # Explicit indirect game contracts used by the production reflection helpers.
     # Optional external mod APIs are outside this original-game check.
     $reflectionFields = @{
+        ZDOID = @('m_userIDs')
         Character = @('m_backstabTime')
         Projectile = @('m_weapon','m_owner','m_originalHitData','m_vel','m_didHit')
         SEMan = @('m_character')

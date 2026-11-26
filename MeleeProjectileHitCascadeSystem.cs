@@ -830,7 +830,7 @@ internal static class MeleeProjectileHitCascadeSystem
 
         public string WeaponPrefabName { get; }
 
-        public long EquippedAppearance { get; }
+        public CopiedThrowProjectileVisualSystem.EquippedAppearance? EquippedAppearance { get; }
 
         public bool Triggered { get; set; }
     }

@@ -469,6 +469,7 @@
         <Compile Include="BurstObserverPresentationSystem.cs" />
         <Compile Include="SecondaryAttackKeyHintSystem.cs" />
         <Compile Include="CopiedThrowProjectileVisualSystem.cs" />
+        <Compile Include="SpearThrowAppearance.cs" />
         <Compile Include="CleavingThrustSystem.cs" />
         <Compile Include="DirectWeaponHitContextSystem.cs" />
         <Compile Include="FractureLineSystem.cs" />
@@ -547,6 +548,7 @@
         <Compile Include="SecondaryAttackManager.ProjectileDefinitions.cs" />
         <Compile Include="ProjectileRuntimeControllers.cs" />
         <Compile Include="SecondaryAttackManager.Diagnostics.cs" />
+        <Compile Include="CharacterEffectNetwork.cs" />
         <Compile Include="StaffRuntimeSystem.cs" />
         <Compile Include="SecondaryAttackManager.StaffSpecialDefinitions.cs" />
         <Compile Include="SecondaryAttackManager.cs" />
