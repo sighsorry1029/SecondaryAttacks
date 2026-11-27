@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory = $true)][string]$BepInExCore
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -Path (Join-Path $BepInExCore 'Mono.Cecil.dll')
+[Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $BepInExCore 'Mono.Cecil.dll'))) | Out-Null
 $resolver = [Mono.Cecil.DefaultAssemblyResolver]::new()
 $resolver.AddSearchDirectory($GameManaged)
 $resolver.AddSearchDirectory($BepInExCore)
@@ -30,10 +30,10 @@ function Calls($method, [string]$typeName, [string]$methodName) {
     })
 }
 try {
-    Check ((Get-FileHash -LiteralPath $HunterDll -Algorithm SHA256).Hash -eq 'E50EB6908B8AA46BF652D39C9F942CD200C2317CADB3303C9F0E30BC66F52A1E') 'Use the reviewed, unmodified Hunter Legacy 1.1.4 DLL.'
     $plugin = $hunter.MainModule.GetType('Hunter_Legacy.Hunter_LegacyPlugin')
     $identity = $plugin.CustomAttributes | Where-Object { $_.AttributeType.FullName -eq 'BepInEx.BepInPlugin' }
-    Check ($identity.ConstructorArguments[0].Value -eq 'Dreanegade.Hunter_Legacy' -and $identity.ConstructorArguments[2].Value -eq '1.1.4') 'Hunter plugin identity changed.'
+    Check ($identity.ConstructorArguments[0].Value -eq 'Dreanegade.Hunter_Legacy') 'Hunter plugin identity changed.'
+    Write-Output ('Hunter input: version {0}; SHA-256 {1}; MVID {2}. Identity evidence only, not an allow-list.' -f $identity.ConstructorArguments[2].Value, (Get-FileHash -LiteralPath $HunterDll -Algorithm SHA256).Hash, $hunter.MainModule.Mvid)
     $registry = $hunter.MainModule.GetType('ItemManager.PrefabManager').Fields | Where-Object Name -eq 'prefabs'
     Check ($registry.IsPrivate -and $registry.IsStatic -and $registry.FieldType.FullName -eq 'System.Collections.Generic.List`1<UnityEngine.GameObject>') 'Hunter prefab registry contract changed.'
     $ammo = $hunter.MainModule.GetType('Hunter_Legacy.AmmoUsageOverride')
@@ -54,6 +54,8 @@ try {
     Check ((Method ($game.MainModule.GetType('Attack')) 'Clone').IsPublic) 'Attack.Clone is not public in original game metadata.'
 
     $saPlugin = $mod.MainModule.GetType('SecondaryAttacks.SecondaryAttacksPlugin')
+    $trackingContract = $mod.MainModule.GetType('SecondaryAttacks.HunterLegacyTrackingContract')
+    Check ($null -ne $trackingContract -and $null -ne (Method $trackingContract 'Validate') -and $null -ne (Method $trackingContract 'IsActive')) 'Merged DLL is missing the structural/active Hunter tracking validator.'
     $dependency = @($saPlugin.CustomAttributes | Where-Object {
         $_.AttributeType.FullName -eq 'BepInEx.BepInDependency' -and $_.ConstructorArguments[0].Value -eq 'Dreanegade.Hunter_Legacy'
     })
@@ -73,7 +75,7 @@ try {
     foreach ($name in @('HandleEquip', 'FindRememberedShield')) {
         Check (@(Calls (Method $shield $name) 'SecondaryAttacks.HunterLegacyCompat' 'IsOffhandCrossbow').Count -eq 1) ('Offhand guard missing in ' + $name)
     }
-    Write-Output "PASS Hunter original/merged contracts: $script:checks checks. Static IL/metadata inspection only; no Unity or Harmony execution."
+    Write-Output "PASS Hunter original/merged contracts: $script:checks checks. Static IL/metadata inspection only; no Unity or Harmony execution. Run tests/HunterTrackingContract separately for production validator and active registration checks."
 } finally {
     $hunter.Dispose()
     $mod.Dispose()

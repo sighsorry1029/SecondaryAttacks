@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.25
+
+- Fixed the “Unreviewed Hunter Legacy version” warning with Hunter Legacy 1.1.13. When SecondaryAttacks prepares an attack template, it now removes that template's tracking entry after verifying how Hunter tracks cloned attacks and which Harmony patches are active.
+- If a required Hunter patch is missing, cleanup pauses and resumes when the patch returns. Hunter continues to control its weapons' attacks and ammo throughout.
+
 ## 1.2.24
 
 - Summon Empower and Shield Convert now send remote casts through the server. The server checks the caster and equipped staff, and each target's owner checks eligibility and applies the configured effect once. A duplicate request can no longer consume a newly applied shield. Update the host or dedicated server and all clients together for these effects and backstab rewards.

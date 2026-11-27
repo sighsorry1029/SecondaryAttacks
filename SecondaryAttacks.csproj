@@ -483,6 +483,7 @@
         <Compile Include="Compat\GroundworkCompat.cs" />
         <Compile Include="Compat\NativeSecondaryAttackCompat.cs" />
         <Compile Include="Compat\HunterLegacyCompat.cs" />
+        <Compile Include="Compat\HunterLegacyTrackingContract.cs" />
         <Compile Include="Compat\VikingsArcherCompat.cs" />
         <Compile Include="Compat\EpicLootCompat.cs" />
         <Compile Include="Compat\PathOfValheimanCompat.cs" />

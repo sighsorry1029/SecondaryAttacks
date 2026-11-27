@@ -29,17 +29,18 @@ internal static class HunterTests
     internal static int Run(string mode)
     {
         bool loaded = mode != "hunter-absent";
-        bool supported = mode is not ("hunter-version" or "hunter-contract");
+        bool supported = mode != "hunter-contract";
         bool brokenRegistry = mode is "hunter-registry" or "hunter-contract";
         if (loaded)
         {
             var plugin = new PluginInfo(mode == "hunter-contract" ? new object() : new HunterPlugin());
+            plugin.Metadata.Version = new Version(1, 1, 13);
             if (mode == "hunter-version") plugin.Metadata.Version = new Version(1, 2, 0);
             Chainloader.PluginInfos.Add(HunterLegacyCompat.PluginGuid, plugin);
         }
         HunterLegacyCompat.Initialize();
         int initialWarnings = SecondaryAttacksPlugin.ModLogger.Warnings.Count;
-        Check(initialWarnings == (loaded && !supported ? 1 : 0), "unreviewed clone contract warns once");
+        Check(initialWarnings == (loaded && !supported ? 1 : 0), "invalid clone contract warns once; version changes are permitted");
 
         var bow = Item("BowGoldenStrider_DO");
         var sling = Item("SlingshotMeadows_DO");
@@ -97,6 +98,7 @@ internal static class HunterTests
 
         ShieldTests(offhand, loaded);
         CloneTests(loaded && supported);
+        if (loaded && supported) RegistrationTests(bow);
         HunterLegacyCompat.Dispose();
         Check(!Skip(bow) && !HunterLegacyCompat.IsOffhandCrossbow(offhand.Item.m_itemData), "dispose releases optional adapter");
         var source = new Attack();
@@ -171,6 +173,62 @@ internal static class HunterTests
         Check(Hunter_Legacy.AmmoUsageOverride.Has(source), "identity-returning Clone cannot erase source tracking");
         HunterLegacyCompat.ForgetPreparedClone(null!, source);
         HunterLegacyCompat.ForgetPreparedClone(source, null!);
+    }
+
+    private static void RegistrationTests(GameObject protectedBow)
+    {
+        var source = new Attack();
+        int warnings = SecondaryAttacksPlugin.ModLogger.Warnings.Count;
+        HunterLegacyTrackingContract.Active = false;
+        HunterLegacyCompat.PrepareForApply();
+        Check(SecondaryAttacksPlugin.ModLogger.Warnings.Count == warnings + 1, "missing registration warns at preparation boundary");
+        var retained = Hunter_Legacy.AmmoUsageOverride.TrackClone(source);
+        HunterLegacyCompat.ForgetPreparedClone(source, retained);
+        HunterLegacyCompat.ForgetPreparedClone(source, retained);
+        Check(Hunter_Legacy.AmmoUsageOverride.Has(retained), "removed runtime hook disables dictionary mutation");
+        Check(SecondaryAttacksPlugin.ModLogger.Warnings.Count == warnings + 1, "same missing-hook warning is not repeated");
+        Check(Skip(protectedBow), "native weapon protection survives missing tracking hooks");
+
+        HunterLegacyTrackingContract.Active = true;
+        var restored = Hunter_Legacy.AmmoUsageOverride.TrackClone(source);
+        HunterLegacyCompat.ForgetPreparedClone(source, restored);
+        Check(!Hunter_Legacy.AmmoUsageOverride.Has(restored), "restored registration enables cleanup at the next clone boundary");
+        Check(Hunter_Legacy.AmmoUsageOverride.Has(retained), "restoring registration never bulk-clears older tracking");
+
+        HunterLegacyTrackingContract.Active = false;
+        HunterLegacyCompat.Initialize();
+        var late = Hunter_Legacy.AmmoUsageOverride.TrackClone(source);
+        HunterLegacyCompat.ForgetPreparedClone(source, late);
+        Check(Hunter_Legacy.AmmoUsageOverride.Has(late) && Skip(protectedBow), "late registration retains native protection before cleanup can start");
+        HunterLegacyTrackingContract.Active = true;
+        HunterLegacyCompat.PrepareForApply();
+        var afterLate = Hunter_Legacy.AmmoUsageOverride.TrackClone(source);
+        HunterLegacyCompat.ForgetPreparedClone(source, afterLate);
+        Check(!Hunter_Legacy.AmmoUsageOverride.Has(afterLate), "late registration is discovered on reapply");
+    }
+}
+
+namespace SecondaryAttacks
+{
+    // Adapter/lifecycle double only. The actual production contract's original IL
+    // and live Harmony registration are exercised by tests/HunterTrackingContract.
+    internal sealed class HunterLegacyTrackingContract
+    {
+        internal static bool Active = true;
+        internal System.Reflection.FieldInfo CloneSourcesField { get; }
+        private HunterLegacyTrackingContract(System.Reflection.FieldInfo field) => CloneSourcesField = field;
+        internal static HunterLegacyTrackingContract Validate(System.Reflection.Assembly assembly)
+        {
+            var field = assembly.GetType("Hunter_Legacy.AmmoUsageOverride")?.GetField("CloneSources",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            if (field == null) throw new MissingFieldException("Tracking contract is absent.");
+            return new HunterLegacyTrackingContract(field);
+        }
+        internal bool IsActive(out string reason)
+        {
+            reason = Active ? "" : "A required tracking hook is not installed.";
+            return Active;
+        }
     }
 }
 

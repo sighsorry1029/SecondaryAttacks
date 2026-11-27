@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using BepInEx.Bootstrap;
 
 namespace SecondaryAttacks;
@@ -39,8 +38,10 @@ internal static class HunterLegacyCompat
     private static readonly HashSet<string> WarnedOverrides = new(StringComparer.OrdinalIgnoreCase);
     private static Type? _pluginType;
     private static bool _prefabsResolved;
-    private static FieldInfo? _cloneSourcesField;
+    private static HunterLegacyTrackingContract? _trackingContract;
     private static Dictionary<Attack, Attack>? _cloneSources;
+    private static string? _cleanupUnavailableReason;
+    private static bool _cleanupWasActive;
 
     internal static void Initialize()
     {
@@ -57,22 +58,11 @@ internal static class HunterLegacyCompat
             "Hunter Technique integration with SA projectile presets is not included.");
         try
         {
-            // Do not assume later versions retain this private tracking contract.
-            if (plugin.Metadata.Version != new System.Version(1, 1, 4))
-            {
-                throw new NotSupportedException($"Unreviewed Hunter Legacy version {plugin.Metadata.Version}.");
-            }
-
-            FieldInfo? field = _pluginType.Assembly.GetType("Hunter_Legacy.AmmoUsageOverride")?
-                .GetField("CloneSources", BindingFlags.Static | BindingFlags.NonPublic);
-            if (field == null || !field.IsPrivate || !field.IsInitOnly ||
-                field.FieldType != typeof(Dictionary<Attack, Attack>))
-            {
-                throw new MissingFieldException("AmmoUsageOverride.CloneSources contract changed.");
-            }
-
-            // Read the dictionary only after Clone has run Hunter's own postfix.
-            _cloneSourcesField = field;
+            // Version labels identify diagnostics, not the tracking contract.
+            // Inspect only the related methods once; check live registration at
+            // each preparation boundary before touching Hunter's dictionary.
+            _trackingContract = HunterLegacyTrackingContract.Validate(_pluginType.Assembly);
+            CheckCloneCleanupAvailable();
         }
         catch (Exception exception)
         {
@@ -82,6 +72,11 @@ internal static class HunterLegacyCompat
 
     internal static void PrepareForApply()
     {
+        if (_trackingContract != null)
+        {
+            CheckCloneCleanupAvailable();
+        }
+
         if (_pluginType == null || _prefabsResolved)
         {
             return;
@@ -133,14 +128,20 @@ internal static class HunterLegacyCompat
 
     internal static void ForgetPreparedClone(Attack source, Attack clone)
     {
-        if (_cloneSourcesField == null || source == null || clone == null || ReferenceEquals(source, clone))
+        if (_trackingContract == null || source == null || clone == null || ReferenceEquals(source, clone))
         {
             return;
         }
 
         try
         {
-            _cloneSources ??= (Dictionary<Attack, Attack>)_cloneSourcesField.GetValue(null)!;
+            if (!CheckCloneCleanupAvailable())
+            {
+                return;
+            }
+
+            // Resolve lazily, only after Clone has run Hunter's own postfix.
+            _cloneSources ??= (Dictionary<Attack, Attack>)_trackingContract.CloneSourcesField.GetValue(null)!;
             if (_cloneSources.TryGetValue(clone, out Attack? trackedSource) && ReferenceEquals(trackedSource, source))
             {
                 // Only this SA template. Runtime Clone -> Start tracking and
@@ -156,17 +157,62 @@ internal static class HunterLegacyCompat
 
     private static void DisableCloneCleanup(Exception exception)
     {
-        _cloneSourcesField = null;
+        _trackingContract = null;
         _cloneSources = null;
-        SecondaryAttacksPlugin.ModLogger.LogWarning(
-            $"Hunter Legacy prepared-attack tracking cleanup is unavailable; native weapon protection remains active. {exception.Message}");
+        ReportCloneCleanupUnavailable(exception.Message);
+    }
+
+    private static bool CheckCloneCleanupAvailable()
+    {
+        try
+        {
+            if (_trackingContract == null)
+            {
+                return false;
+            }
+
+            if (!_trackingContract.IsActive(out string reason))
+            {
+                _cloneSources = null;
+                ReportCloneCleanupUnavailable(reason);
+                return false;
+            }
+
+            if (!_cleanupWasActive)
+            {
+                SecondaryAttacksPlugin.ModLogger.LogInfo(
+                    "Hunter Legacy prepared-attack tracking cleanup enabled: tracking structure and active patches verified.");
+            }
+
+            _cleanupWasActive = true;
+            _cleanupUnavailableReason = null;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            DisableCloneCleanup(exception);
+            return false;
+        }
+    }
+
+    private static void ReportCloneCleanupUnavailable(string reason)
+    {
+        _cleanupWasActive = false;
+        if (!string.Equals(_cleanupUnavailableReason, reason, StringComparison.Ordinal))
+        {
+            SecondaryAttacksPlugin.ModLogger.LogWarning(
+                $"Hunter Legacy prepared-attack tracking cleanup is unavailable; native weapon protection remains active. {reason}");
+            _cleanupUnavailableReason = reason;
+        }
     }
 
     internal static void Dispose()
     {
         // Release our references only; Hunter owns its runtime tracking tables.
-        _cloneSourcesField = null;
+        _trackingContract = null;
         _cloneSources = null;
+        _cleanupUnavailableReason = null;
+        _cleanupWasActive = false;
         _pluginType = null;
         _prefabsResolved = false;
         RegisteredPrefabs.Clear();
